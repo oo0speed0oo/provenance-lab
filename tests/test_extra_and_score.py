@@ -14,6 +14,7 @@ class FakeOllama:
 
     def __init__(self, models=("qwen3:8b", "llama3.2-vision:11b"), answer="- the left hand looks odd\nOpinion: AI", delay=0.0):
         self.calls, self.unloads, self.models, self.answer, self.delay = [], 0, list(models), answer, delay
+        self.caps = {}
         outer = self
 
         class H(BaseHTTPRequestHandler):
@@ -34,6 +35,8 @@ class FakeOllama:
             def do_POST(self):
                 n = int(self.headers.get("Content-Length", 0))
                 payload = json.loads(self.rfile.read(n))
+                if self.path == "/api/show":
+                    return self._send({"capabilities": outer.caps.get(payload.get("model"), ["completion"])})
                 if not payload.get("messages"):
                     outer.unloads += 1
                     return self._send({})
@@ -75,6 +78,17 @@ def test_picks_the_vision_model_not_the_text_model(fake):
     assert extra.pick_model() == "llama3.2-vision:11b"
 
 
+def test_uses_ollamas_own_capability_list_even_for_unfamiliar_names(monkeypatch):
+    f = FakeOllama(models=("mystery-model:7b", "qwen3:8b"))
+    f.caps = {"mystery-model:7b": ["completion", "vision"]}
+    monkeypatch.setenv("PLAB_OLLAMA_URL", f.url)
+    monkeypatch.delenv("PLAB_OLLAMA_MODEL", raising=False)
+    try:
+        assert extra.pick_model() == "mystery-model:7b"
+    finally:
+        f.close()
+
+
 def test_env_model_override_and_missing(fake, monkeypatch):
     monkeypatch.setenv("PLAB_OLLAMA_MODEL", "qwen3:8b")
     assert extra.pick_model() == "qwen3:8b"
@@ -89,7 +103,7 @@ def test_no_vision_model_gives_plain_message(monkeypatch):
     monkeypatch.delenv("PLAB_OLLAMA_MODEL", raising=False)
     try:
         i = extra.info()
-        assert not i["available"] and "ollama pull" in i["message"]
+        assert not i["available"] and "ollama pull" in i["message"] and "qwen3:8b" in i["message"]
     finally:
         f.close()
 
@@ -167,7 +181,7 @@ def test_server_extra_flow(fake, media):
 def test_server_extra_one_at_a_time(media, monkeypatch):
     from fastapi.testclient import TestClient
     from plab.server import app
-    f = FakeOllama(delay=0.6)
+    f = FakeOllama(delay=2.5)
     monkeypatch.setenv("PLAB_OLLAMA_URL", f.url)
     try:
         c = TestClient(app)

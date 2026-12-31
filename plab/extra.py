@@ -95,10 +95,18 @@ def pick_model() -> str:
         if want in names or any(n.split(":")[0] == want for n in names):
             return want
         raise ExtraUnavailable(f"Model '{want}' is not installed in Ollama. Installed: {', '.join(names) or 'none'}.")
-    for n in names:
+    for n in names[:40]:                      # ask Ollama itself which models can read images (newer versions say so)
+        try:
+            caps = _request("/api/show", {"model": n}, timeout=8).get("capabilities") or []
+        except (urllib.error.URLError, OSError, ValueError):
+            continue
+        if "vision" in caps:
+            return n
+    for n in names:                           # older Ollama: fall back to guessing from the name
         if any(h in n.lower() for h in VISION_HINTS):
             return n
-    raise ExtraUnavailable("No model that can read images was found in Ollama. "
+    have = ", ".join(names[:12]) or "none"
+    raise ExtraUnavailable(f"None of the models in Ollama can read images (installed: {have}). "
                            "Install one (for example: ollama pull llama3.2-vision) or set PLAB_OLLAMA_MODEL.")
 
 
