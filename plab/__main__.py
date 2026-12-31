@@ -93,10 +93,16 @@ def cmd_extra(a):
     """Slow extra check with a local vision model (Ollama). A weak opinion, never evidence."""
     from . import extra
 
-    for ev in extra.run(a.file):
+    ok = [x for x in (a.unload or "").split(",") if x]
+    for ev in extra.run(a.file, model=a.model, unload_ok=ok):
         if ev["type"] == "error":
             print("error:", ev["message"], file=sys.stderr)
+            if ev.get("need_confirm"):
+                print("To allow it, add:  --unload " + ",".join(ev["need_confirm"]), file=sys.stderr)
             return 2
+        if ev["type"] == "stopped":
+            print(ev["message"])
+            return 1
         if ev["type"] == "start":
             print(f"Using {ev['model']} ({ev['total']} looks). This can take a while.\n")
         if ev["type"] == "note":
@@ -185,7 +191,7 @@ def main():
     s = sub.add_parser("serve"); s.add_argument("--host", default="127.0.0.1"); s.add_argument("--port", type=int, default=8000); s.set_defaults(fn=cmd_serve)
     s = sub.add_parser("batch"); s.add_argument("folder"); s.add_argument("--out", default="plab-results.csv"); s.set_defaults(fn=cmd_batch)
     s = sub.add_parser("score"); s.add_argument("folder", help="folder containing 'real' and 'ai' subfolders"); s.add_argument("--out", default="plab-score.csv"); s.set_defaults(fn=cmd_score)
-    s = sub.add_parser("extra"); s.add_argument("file"); s.set_defaults(fn=cmd_extra)
+    s = sub.add_parser("extra"); s.add_argument("file"); s.add_argument("--model"); s.add_argument("--unload", help="comma list of loaded models you allow to be unloaded"); s.set_defaults(fn=cmd_extra)
     s = sub.add_parser("backup"); s.add_argument("out", help="zip file to write"); s.set_defaults(fn=cmd_backup)
     s = sub.add_parser("restore"); s.add_argument("file", help="backup zip to add to the library"); s.set_defaults(fn=cmd_restore)
     s = sub.add_parser("watch"); s.add_argument("folder"); s.add_argument("--every", type=float, default=10.0, help="seconds between looks"); s.add_argument("--once", action="store_true"); s.add_argument("--move-done", action="store_true", help="move checked files into a 'checked' subfolder"); s.set_defaults(fn=cmd_watch)

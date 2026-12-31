@@ -201,7 +201,9 @@ details summary{cursor:pointer;font-weight:700}
       <h2>Extra check <span class="mut small" style="font-weight:500">(slow, optional)</span></h2>
       <p class="mut small" style="margin:4px 0 12px">A vision model running on this machine looks at the file slowly, piece by piece, and says what looks odd. It can take several minutes.</p>
       <div class="notice" style="margin-bottom:12px"><b>Weak opinion, not evidence.</b> A chat model can't see the hidden patterns real detectors use, and it can sound sure while being wrong. It never changes the verdict above.</div>
-      <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center"><button class="btn" id="extraBtn">Add extra check</button><span class="small mut" id="extraMsg"></span></div>
+      <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center"><label class="small mut" for="extraModel">Model</label><select id="extraModel" style="max-width:100%;padding:8px;border-radius:8px"></select><button class="btn" id="extraBtn">Add extra check</button><button class="btn" id="extraCancel" hidden>Cancel</button></div>
+      <div class="small mut" id="extraMsg" style="margin-top:8px"></div>
+      <div id="extraAsk" class="notice" hidden style="margin-top:12px"></div>
       <div id="extraBody" style="margin-top:14px"></div>
     </div>
     <div class="card" id="evCard" hidden><h2>Everything it found</h2><div id="evs"></div></div>
@@ -296,38 +298,63 @@ const OPN={ai:'looks AI',real:'looks real',unsure:'unsure'};
 function fmtSec(n){return n>=60?Math.floor(n/60)+' min '+(n%60)+' s':n+' s'}
 function renderExtra(j){
   let h='';
-  if(j.state==='running')h+='<div class="small" style="font-weight:600;margin-bottom:8px">'+(j.total?'Working with '+esc(j.model||'the model')+' · look '+(j.step||0)+' of '+j.total:'Preparing the file for '+esc(j.model||'the model'))+' · '+fmtSec(j.seconds||0)+'. You can keep this page open and come back.</div>';
+  const PH={starting:'Getting ready',loading:'Loading the model into memory (a slow disk can take minutes)',looking:'The model is looking'};
+  if(j.state==='running'){
+    h+='<div class="small" style="font-weight:600;margin-bottom:8px">'+esc(PH[j.phase]||'Working')+' · '+esc(j.model||'the model')+(j.total?' · look '+Math.max(1,j.step||0)+' of '+j.total:'')+' · '+fmtSec(j.seconds||0)+'. You can keep this page open and come back. It stops by itself after '+(j.limit_minutes||60)+' minutes.</div>';
+    if(j.unloaded&&j.unloaded.length)h+='<div class="small mut" style="margin-bottom:8px">Unloaded with your OK: '+esc(j.unloaded.join(', '))+'</div>';
+  }
   (j.notes||[]).forEach(n=>{h+='<div class="ev '+(n.opinion==='ai'?'ai':n.opinion==='real'?'real':'')+'"><span class="tag">'+esc(OPN[n.opinion]||'unsure')+'</span><b>'+esc(n.label)+'</b><p style="white-space:pre-wrap">'+esc(n.text)+'</p></div>'});
+  if(j.state==='running'&&j.live)h+='<div class="ev"><span class="tag">writing…</span><b>'+esc(j.live_label||'')+'</b><p style="white-space:pre-wrap" class="mut">'+esc(j.live)+'</p></div>';
   if(j.state==='done'){const t=j.tally||{};h+='<div class="small" style="margin-top:10px"><b>Model leaning, look by look:</b> '+(t.ai||0)+' said AI, '+(t.real||0)+' said real, '+(t.unsure||0)+' unsure'+(j.failed?', '+j.failed+' failed':'')+'. Finished in '+fmtSec(j.seconds||0)+'.</div>'}
+  if(j.state==='stopped')h+='<div class="notice">'+esc(j.stop_message||'Stopped.')+'</div>';
   if(j.state==='error')h+='<div class="notice">'+esc(j.message||'The extra check failed.')+'</div>';
   $('#extraBody').innerHTML=h;
 }
+let extraJob=null;
+function extraDone(my){extraJob=null;$('#extraCancel').hidden=true;if(my===run)$('#extraBtn').disabled=false}
 async function pollExtra(id,my){
   if(my!==run)return;
+  extraJob=id;$('#extraCancel').hidden=false;$('#extraCancel').disabled=false;
   try{const r=await fetch('/api/extra/'+id);const j=await r.json();if(my!==run)return;
     if(!r.ok)throw new Error(j.detail||'Lost track of the extra check.');
     renderExtra(j);
     if(j.state==='running'){extraTimer=setTimeout(()=>pollExtra(id,my),3000);return}
   }catch(e){if(my===run)$('#extraBody').innerHTML='<div class="notice">'+esc(e.message||'Could not read progress.')+'</div>'}
-  if(my===run)$('#extraBtn').disabled=false;
+  extraDone(my);
 }
-async function startExtra(){
-  const my=run;let f=curFile;
+async function startExtra(unload){
+  const my=run;let f=curFile;$('#extraAsk').hidden=true;
   if(!f&&curItem&&curItem.has_copy){try{const b=await (await fetch('/api/library/items/'+curItem.id+'/copy')).blob();f=new File([b],curItem.name,{type:b.type})}catch(e){}}
   if(!f){$('#extraBody').innerHTML='<div class="notice">There is no copy of this file to look at. Drop the original file again.</div>';return}
   $('#extraBtn').disabled=true;$('#extraBody').innerHTML='<div class="small mut">Sending the file to the model…</div>';
-  try{const fd=new FormData();fd.append('file',f);fd.append('item',curItem?curItem.id:'');
+  try{const fd=new FormData();fd.append('file',f);fd.append('item',curItem?curItem.id:'');fd.append('model',$('#extraModel').value||'');fd.append('unload',unload||'');
     const r=await fetch('/api/extra',{method:'POST',body:fd});const j=await r.json().catch(()=>({}));
+    if(r.status===409&&j.need_confirm){
+      $('#extraBody').innerHTML='';$('#extraBtn').disabled=false;
+      const names=j.need_confirm;
+      $('#extraAsk').innerHTML='<b>This will unload '+esc(names.join(', '))+' from the graphics cards. OK?</b><div class="small mut" style="margin:6px 0">It is only taken out of memory, never deleted. Whatever else uses it will be slower the next time it starts.</div><button class="btn" id="askYes">Yes, unload and run</button> <button class="btn" id="askNo">No, leave it</button>';
+      $('#extraAsk').hidden=false;
+      $('#askYes').onclick=()=>startExtra(names.join(','));
+      $('#askNo').onclick=()=>{$('#extraAsk').hidden=true};
+      return;
+    }
     if(!r.ok)throw new Error(j.detail||'Could not start the extra check.');
     pollExtra(j.id,my);
   }catch(e){if(my===run){$('#extraBody').innerHTML='<div class="notice">'+esc(e.message)+'</div>';$('#extraBtn').disabled=false}}
 }
+function fmtGB(n){return (n/1e9).toFixed(1)+' GB'}
+function fillModels(j){
+  const sel=$('#extraModel');let saved='';try{saved=localStorage.getItem('plab.extraModel')||''}catch(e){}
+  const pick=(j.models||[]).some(m=>m.name===saved)?saved:j.model;
+  sel.innerHTML=(j.models||[]).map(m=>'<option value="'+esc(m.name)+'"'+(m.name===pick?' selected':'')+'>'+esc(m.name)+' ('+fmtGB(m.size)+(m.loaded?', in memory':'')+')</option>').join('');
+}
 async function initExtra(my){
-  $('#extraCard').hidden=false;$('#extraBtn').disabled=true;$('#extraMsg').textContent='Checking for a local model…';
+  $('#extraCard').hidden=false;$('#extraBtn').disabled=true;$('#extraMsg').textContent='Checking for a local model…';$('#extraAsk').hidden=true;
   try{const j=await (await fetch('/api/extra-info')).json();if(my!==run)return;
     const canSend=!!curFile||!!(curItem&&curItem.has_copy)||!libOn;
+    if(j.available)fillModels(j);else $('#extraModel').innerHTML='';
     if(j.available&&!canSend&&!curFile){$('#extraMsg').textContent='The saved copy was removed, so this can not run. Drop the original file again to use it.'}
-    else if(j.available){$('#extraBtn').disabled=false;$('#extraMsg').textContent='Will use '+j.model+', on this machine only.'}
+    else if(j.available){$('#extraBtn').disabled=false;$('#extraMsg').textContent='Only models that can read images are listed ('+j.models.length+' of your models). It runs on this machine only.'}
     else $('#extraMsg').textContent=j.message;
   }catch(e){if(my===run)$('#extraMsg').textContent='Could not check for a local model.'}
 }
@@ -443,7 +470,9 @@ fin.addEventListener('change',()=>{if(fin.files[0])analyse(fin.files[0])});
 ['dragleave','drop'].forEach(t=>window.addEventListener(t,e=>{e.preventDefault();drop.classList.remove('over')}));
 window.addEventListener('drop',e=>{if(!$('#dropSec').hidden&&e.dataTransfer.files[0])analyse(e.dataTransfer.files[0])});
 window.addEventListener('paste',e=>{if($('#dropSec').hidden)return;const f=[...(e.clipboardData?e.clipboardData.files:[])][0];if(f)analyse(f)});
-$('#extraBtn').addEventListener('click',startExtra);
+$('#extraBtn').addEventListener('click',()=>startExtra(''));
+$('#extraModel').addEventListener('change',e=>{try{localStorage.setItem('plab.extraModel',e.target.value)}catch(_){}});
+$('#extraCancel').addEventListener('click',async()=>{if(!extraJob)return;$('#extraCancel').disabled=true;try{await fetch('/api/extra/'+extraJob+'/cancel',{method:'POST'})}catch(e){}});
 $('#again').addEventListener('click',()=>{reset();$('#work').hidden=true;$('#dropSec').hidden=false;fin.value=''});
 $('#lb').addEventListener('click',()=>$('#lb').classList.remove('on'));
 document.addEventListener('keydown',e=>{if(e.key==='Escape')$('#lb').classList.remove('on')});
@@ -550,7 +579,7 @@ async function openItem(id){
     rep.events.forEach(ev=>handle(ev,null,my));
     $('#fstat').textContent='From your library';
     showItemCard('');
-    if(rep.extra){$('#extraCard').hidden=false;renderExtra({state:'done',model:rep.extra.model,notes:rep.extra.notes,tally:rep.extra.tally,failed:rep.extra.failed,seconds:rep.extra.seconds})}
+    if(rep.extra){$('#extraCard').hidden=false;renderExtra({state:rep.extra.partial?'stopped':'done',stop_message:rep.extra.partial?'This check was stopped early. These are the looks that finished.':'',model:rep.extra.model,notes:rep.extra.notes,tally:rep.extra.tally,failed:rep.extra.failed,seconds:rep.extra.seconds})}
   }catch(e){if(my===run)$('#vcard').innerHTML='<div class="notice">'+esc(e.message)+'</div>'}
 }
 function initLibrary(cfg){

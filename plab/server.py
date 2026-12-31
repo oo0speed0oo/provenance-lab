@@ -12,7 +12,7 @@ from pathlib import Path
 
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.concurrency import run_in_threadpool
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from starlette.background import BackgroundTask
 from fastapi.staticfiles import StaticFiles
 
@@ -126,25 +126,36 @@ JOBS: dict[str, dict] = {}
 JOBS_LOCK = threading.Lock()
 
 
-def _extra_worker(job_id: str, path: str):
+def _extra_worker(job_id: str, path: str, model: str | None, unload_ok: list[str]):
     job = JOBS[job_id]
     try:
-        for ev in extra.run(path):
+        for ev in extra.run(path, model=model, unload_ok=unload_ok, cancel=lambda: job["cancel"].is_set()):
             with JOBS_LOCK:
-                if ev["type"] == "start":
+                t = ev["type"]
+                if t == "start":
                     job.update(model=ev["model"], total=ev["total"])
-                elif ev["type"] == "note":
+                elif t == "unloaded":
+                    job["unloaded"] = ev["models"]
+                elif t == "phase":
+                    job["phase"] = ev["phase"]
+                elif t == "live":
+                    job.update(step=ev["index"], total=ev["total"], live_label=ev["label"], live=ev["text"])
+                elif t == "note":
                     job["notes"].append(ev)
-                    job["step"] = ev["index"]
-                elif ev["type"] == "done":
-                    job.update(state="done", tally=ev["tally"], failed=ev["failed"])
-                    if job.get("item"):
+                    job.update(step=ev["index"], live="", live_label="")
+                elif t in ("done", "stopped"):
+                    job.update(state="done" if t == "done" else "stopped", stop_message=ev.get("message", ""), live="")
+                    if t == "done":
+                        job.update(tally=ev["tally"], failed=ev["failed"])
+                    if job.get("item") and job["notes"]:
                         try:
-                            library.save_extra(job["item"], {"model": job.get("model"), "notes": job["notes"], "tally": ev["tally"],
-                                                             "failed": ev["failed"], "seconds": int(time.time() - job["started"])})
+                            tally = ev.get("tally") or {k: sum(1 for n in job["notes"] if n.get("opinion") == k) for k in ("ai", "real", "unsure")}
+                            library.save_extra(job["item"], {"model": job.get("model"), "notes": job["notes"], "tally": tally,
+                                                             "failed": ev.get("failed", 0), "seconds": int(time.time() - job["started"]),
+                                                             "partial": t == "stopped"})
                         except Exception:
                             pass  # the item may have been deleted while the check ran
-                elif ev["type"] == "error":
+                elif t == "error":
                     job.update(state="error", message=ev["message"])
         with JOBS_LOCK:
             if job["state"] == "running":
@@ -161,30 +172,48 @@ def _extra_worker(job_id: str, path: str):
 
 
 @app.get("/api/extra-info")
-async def extra_info():
-    return await run_in_threadpool(extra.info)
+async def extra_info(model: str = ""):
+    return await run_in_threadpool(extra.info, model or None)
 
 
 @app.post("/api/extra")
-async def extra_start(file: UploadFile = File(...), item: str = Form("")):
-    status = await run_in_threadpool(extra.info)
+async def extra_start(file: UploadFile = File(...), item: str = Form(""), model: str = Form(""), unload: str = Form("")):
+    """Start a slow check in the background. `unload` = comma list of loaded models the person said may be unloaded."""
+    status = await run_in_threadpool(extra.info, model or None)
     if not status["available"]:
         raise HTTPException(503, status["message"])
+    chosen = model or status["model"]
+    ok = {x.strip() for x in unload.split(",") if x.strip()}
+    plan = await run_in_threadpool(extra.plan, chosen)
+    need = [m["name"] for m in plan["would_unload"] if m["name"] not in ok]
+    if need:   # nothing is ever unloaded without a yes: tell the page to ask first
+        return JSONResponse({"need_confirm": need, "model": chosen, "message": "Running this check needs room on the graphics cards."}, status_code=409)
     with JOBS_LOCK:
         for k in [k for k, j in JOBS.items() if j.get("finished") and time.time() - j["finished"] > 3600]:
             del JOBS[k]
         if any(j["state"] == "running" for j in JOBS.values()):
             raise HTTPException(409, "An extra check is already running. Wait for it to finish.")
         job_id = uuid.uuid4().hex[:12]
-        JOBS[job_id] = {"state": "running", "notes": [], "step": 0, "total": 0, "model": status["model"], "started": time.time(), "item": item or None}
+        JOBS[job_id] = {"state": "running", "notes": [], "step": 0, "total": 0, "model": chosen, "phase": "starting", "live": "", "live_label": "",
+                        "started": time.time(), "item": item or None, "cancel": threading.Event(), "limit_minutes": extra._limit() // 60}
     try:
         path = await _save_upload(file)
     except BaseException:
         with JOBS_LOCK:
             JOBS.pop(job_id, None)
         raise
-    threading.Thread(target=_extra_worker, args=(job_id, path), daemon=True).start()
+    threading.Thread(target=_extra_worker, args=(job_id, path, chosen, sorted(ok)), daemon=True).start()
     return {"id": job_id}
+
+
+@app.post("/api/extra/{job_id}/cancel")
+def extra_cancel(job_id: str):
+    with JOBS_LOCK:
+        job = JOBS.get(job_id)
+        if not job:
+            raise HTTPException(404, "Unknown extra check.")
+        job["cancel"].set()
+    return {"ok": True}
 
 
 @app.get("/api/extra/{job_id}")
@@ -193,7 +222,7 @@ def extra_status(job_id: str):
         job = JOBS.get(job_id)
         if not job:
             raise HTTPException(404, "Unknown extra check.")
-        return {**{k: v for k, v in job.items() if k not in ("finished", "item")}, "seconds": int(time.time() - job["started"]), "disclaimer": extra.DISCLAIMER}
+        return {**{k: v for k, v in job.items() if k not in ("finished", "item", "cancel")}, "seconds": int(time.time() - job["started"]), "disclaimer": extra.DISCLAIMER}
 
 
 # ---- Library: keep, search, sort into folders, shrink, delete ----

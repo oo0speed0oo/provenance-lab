@@ -122,7 +122,9 @@ If [Ollama](https://ollama.com) with a vision model is running on the same machi
 
 This is a weak opinion, not evidence. It never changes the verdict. It also runs one check at a time and unloads the model afterwards so a shared graphics card is freed.
 
-Command line: `plab extra FILE`. Settings: `PLAB_OLLAMA_URL`, `PLAB_OLLAMA_MODEL`, `PLAB_EXTRA_FRAMES`, `PLAB_EXTRA_TIMEOUT`.
+You pick the model from a list on the page (only models Ollama says can read images; your choice is remembered). The default is the largest one. It runs as a background job with a Cancel button and a time limit. If another model is using the graphics cards, the page asks before unloading it. Unloading only frees memory, nothing is deleted, and `llama3.2:3b` and `qwen2.5:0.5b` are never unloaded.
+
+Command line: `plab extra FILE`. Settings: `PLAB_OLLAMA_URL`, `PLAB_OLLAMA_MODEL`, `PLAB_EXTRA_FRAMES`, `PLAB_EXTRA_TIMEOUT` (default 1800 s of silence), `PLAB_EXTRA_LIMIT` (default 3600 s total), `PLAB_EXTRA_THINK`, `PLAB_EXTRA_PROTECT`.
 
 
 ## Library (private edition)
