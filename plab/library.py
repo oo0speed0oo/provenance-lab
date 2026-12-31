@@ -127,11 +127,12 @@ def _thumb(rgb: np.ndarray) -> bytes:
     return b.getvalue()
 
 
-def _resized_jpeg(path: str | Path, side: int) -> bytes | None:
-    """JPEG of the photo shrunk so its long side is at most `side`. None if it is already that small."""
+def _resized_jpeg(path: str | Path, side: int, force: bool = False) -> bytes | None:
+    """JPEG of the photo shrunk so its long side is at most `side`. None if it is already that small
+    (unless force: then it is re-encoded anyway, used for formats browsers can't show, like HEIC)."""
     rgb = media.load_rgb(str(path))
     im = Image.fromarray(rgb)
-    if max(im.size) <= side:
+    if max(im.size) <= side and not force:
         return None
     s = side / max(im.size)
     im = im.resize((max(1, round(im.width * s)), max(1, round(im.height * s))), Image.LANCZOS)
@@ -194,8 +195,9 @@ def add_item(src: str, name: str, events: list[dict], size: int | None = None, k
         if kind == "image":
             rgb = media.load_rgb(src)
             (d / "thumb.jpg").write_bytes(_thumb(rgb))
-            small = _resized_jpeg(src, size) if size else None
-            if size == 0 or small is None:      # keep the original bytes (asked for, or already small)
+            heic = head[4:8] == b"ftyp"          # browsers can't show HEIC, so the saved copy becomes a JPEG
+            small = _resized_jpeg(src, size or 8000, force=heic) if (size or heic) else None
+            if small is None:                   # keep the original bytes (asked for, or already small)
                 copy_ext = _ext_for(head)
                 shutil.copyfile(src, d / f"copy.{copy_ext}")
             else:
@@ -458,3 +460,176 @@ def delete_folder(folder_id: int) -> int:
         moved = con.execute("UPDATE items SET folder_id=NULL WHERE folder_id=?", (int(folder_id),)).rowcount
         con.execute("DELETE FROM folders WHERE id=?", (int(folder_id),))
     return moved
+
+
+# ---------------------------------------------------------------- backup and restore
+
+_MEMBER = re.compile(r"items/([0-9a-f]{16})/(thumb\.jpg|copy\.[a-z0-9]{1,5}|report\.json\.gz|extra\.json|panels/\d{1,4}\.webp)")
+_ITEM_FIELDS = ("name", "kind", "saved", "orig_bytes", "call", "level", "label", "score", "dims", "note", "copy_ext", "panels_n", "has_extra")
+
+
+def export_zip(dest: str) -> dict:
+    """Write the whole library to a zip: every item's files, index.json (for restoring) and index.csv (for humans)."""
+    import csv
+    import zipfile
+
+    with _LOCK, _db() as con:
+        folders = [dict(r) for r in con.execute("SELECT id, name FROM folders ORDER BY id")]
+        rows = [dict(r) for r in con.execute(_SELECT.replace("SELECT i.*", "SELECT i.*") + " ORDER BY i.saved")]
+    fname = {f["id"]: f["name"] for f in folders}
+    index = {"app": "provenance-lab", "version": 1, "exported": time.time(), "folders": [f["name"] for f in folders],
+             "items": [{**{k: r[k] for k in ("id", *_ITEM_FIELDS)}, "folder": fname.get(r["folder_id"])} for r in rows]}
+    n_files = 0
+    with zipfile.ZipFile(dest, "w", allowZip64=True) as z:
+        z.writestr("index.json", json.dumps(index, indent=1), compress_type=zipfile.ZIP_DEFLATED)
+        buf = io.StringIO()
+        w = csv.writer(buf)
+        w.writerow(["name", "kind", "saved", "verdict", "score", "folder", "note", "id"])
+        for r in rows:
+            w.writerow([r["name"], r["kind"], time.strftime("%Y-%m-%d %H:%M", time.localtime(r["saved"])), r["label"], r["score"],
+                        fname.get(r["folder_id"], ""), r["note"], r["id"]])
+        z.writestr("index.csv", buf.getvalue(), compress_type=zipfile.ZIP_DEFLATED)
+        z.writestr("README.txt", "Provenance Lab library backup.\nindex.csv lists every item in plain form.\n"
+                   "Restore with:  plab restore THIS_FILE.zip   (it adds items; nothing already in the library is changed)\n")
+        for r in rows:
+            d = root() / "items" / r["id"]
+            for f in sorted(d.rglob("*")):
+                if f.is_file():
+                    z.write(f, f"items/{r['id']}/{f.relative_to(d).as_posix()}", compress_type=zipfile.ZIP_STORED)
+                    n_files += 1
+    return {"items": len(rows), "folders": len(folders), "files": n_files, "bytes": os.path.getsize(dest)}
+
+
+def import_zip(src: str, max_bytes: int = 50 << 30) -> dict:
+    """Add the items from a backup zip. Items that already exist are skipped; nothing is overwritten or deleted."""
+    import zipfile
+
+    try:
+        z = zipfile.ZipFile(src)
+    except zipfile.BadZipFile:
+        raise ValueError("That is not a backup zip.")
+    with z:
+        try:
+            info = z.getinfo("index.json")
+            if info.file_size > 200 << 20:
+                raise ValueError("The backup index is too big.")
+            index = json.loads(z.read("index.json"))
+        except KeyError:
+            raise ValueError("That zip has no index.json, so it is not a Provenance Lab backup.")
+        if index.get("app") != "provenance-lab" or not isinstance(index.get("items"), list):
+            raise ValueError("That zip is not a Provenance Lab backup.")
+        if sum(i.file_size for i in z.infolist()) > max_bytes:
+            raise ValueError("That backup is bigger than the allowed size.")
+        members: dict[str, list[tuple[str, zipfile.ZipInfo]]] = {}
+        for info in z.infolist():
+            m = _MEMBER.fullmatch(info.filename)
+            if m and not info.is_dir():
+                members.setdefault(m.group(1), []).append((m.group(2), info))
+        added = skipped = 0
+        folders_added = 0
+        with _LOCK, _db() as con:
+            have_folders = {r["name"].lower(): r["id"] for r in con.execute("SELECT id, name FROM folders")}
+            have_items = {r["id"] for r in con.execute("SELECT id FROM items")}
+        for it in index["items"]:
+            iid = it.get("id") if isinstance(it, dict) else None
+            files = members.get(iid) if isinstance(iid, str) and ID_RE.fullmatch(iid) else None
+            if not files or not any(n == "report.json.gz" for n, _ in files) or not any(n == "thumb.jpg" for n, _ in files):
+                skipped += 1
+                continue
+            if iid in have_items:
+                skipped += 1
+                continue
+            d = item_dir(iid)
+            try:
+                for rel, info in files:
+                    dest = d / rel
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    with z.open(info) as s_, open(dest, "wb") as t_:
+                        shutil.copyfileobj(s_, t_)
+                fname = str(it.get("folder") or "").strip()[:60]
+                fid = None
+                if fname:
+                    fid = have_folders.get(fname.lower())
+                    if fid is None:
+                        fid = create_folder(fname)["id"]
+                        have_folders[fname.lower()] = fid
+                        folders_added += 1
+                def s(k, n=200):
+                    return str(it.get(k) or "")[:n]
+                def num(k, default=0.0):
+                    try:
+                        return float(it.get(k, default))
+                    except (TypeError, ValueError):
+                        return default
+                kind = "video" if it.get("kind") == "video" else "image"
+                copy_ext = it.get("copy_ext") if isinstance(it.get("copy_ext"), str) and any(n == f"copy.{it['copy_ext']}" for n, _ in files) else None
+                panels_n = sum(1 for n, _ in files if n.startswith("panels/"))
+                row = dict(id=iid, name=s("name") or "untitled", kind=kind, saved=num("saved", time.time()), orig_bytes=int(num("orig_bytes")),
+                           disk_bytes=_disk_bytes(d), call=s("call", 10), level=s("level", 20), label=s("label"), score=num("score"),
+                           dims=s("dims"), folder_id=fid, note=s("note", 2000), copy_ext=copy_ext, panels_n=panels_n,
+                           has_extra=1 if any(n == "extra.json" for n, _ in files) else 0)
+                with _LOCK, _db() as con:
+                    con.execute("INSERT INTO items(id,name,kind,saved,orig_bytes,disk_bytes,call,level,label,score,dims,folder_id,note,copy_ext,panels_n,has_extra) "
+                                "VALUES(:id,:name,:kind,:saved,:orig_bytes,:disk_bytes,:call,:level,:label,:score,:dims,:folder_id,:note,:copy_ext,:panels_n,:has_extra)", row)
+                added += 1
+            except BaseException:
+                shutil.rmtree(d, ignore_errors=True)
+                raise
+    return {"added": added, "skipped": skipped, "folders_added": folders_added}
+
+
+# ---------------------------------------------------------------- compare two items
+
+
+def _compare_pixels(a_id: str, b_id: str):
+    """Both pictures as same-size float arrays, plus a note if only small previews were available."""
+    arrs, note = [], ""
+    for iid in (a_id, b_id):
+        item = get_item(iid)
+        if item["has_copy"] and item["kind"] == "image":
+            p, _ = file_path(iid, "copy")
+        else:
+            p, _ = file_path(iid, "thumb")
+            note = "At least one file has no saved photo, so the small preview pictures were compared."
+        arrs.append(Image.fromarray(media.load_rgb(str(p))))
+    a, b = arrs
+    side = 640
+    a.thumbnail((side, side), Image.LANCZOS)
+    b = b.resize(a.size, Image.LANCZOS)
+    return np.asarray(a, np.float32), np.asarray(b, np.float32), note
+
+
+def compare_stats(a_id: str, b_id: str) -> dict:
+    a, b, note = _compare_pixels(a_id, b_id)
+    ia, ib = get_item(a_id), get_item(b_id)
+    diff = np.abs(a - b).mean(axis=2)
+    ga, gb = a.mean(axis=2), b.mean(axis=2)
+    za, zb = ga - ga.mean(), gb - gb.mean()
+    denom = float(np.sqrt((za ** 2).sum() * (zb ** 2).sum())) or 1.0
+    corr = float((za * zb).sum() / denom)
+    mean_diff = float(diff.mean() / 255 * 100)
+    h, w = (diff.shape[0] // 16) * 16, (diff.shape[1] // 16) * 16
+    blocks = diff[:h, :w].reshape(h // 16, 16, w // 16, 16).mean(axis=(1, 3))
+    matched = float((blocks < 14).mean())                  # share of the picture that is almost identical
+    changed = (1 - matched) * 100
+    if corr > 0.95 and mean_diff < 4:
+        verdict = "These are practically the same picture. One may just be a re-saved, resized or compressed copy of the other."
+    elif matched >= 0.5:
+        verdict = f"Same scene, but about {changed:.0f}% of the picture is different. Look at the difference map to see where."
+    else:
+        verdict = "These look like different pictures."
+    ra, rb = ia["dims"], ib["dims"]
+    return {"similarity": round(corr, 3), "mean_difference_pct": round(mean_diff, 2), "changed_area_pct": round(changed, 1),
+            "summary": verdict, "note": note, "dims": [ra, rb]}
+
+
+def compare_diff_png(a_id: str, b_id: str) -> bytes:
+    a, b, _ = _compare_pixels(a_id, b_id)
+    d = np.clip(np.abs(a - b).mean(axis=2) * 4, 0, 255) / 255.0       # amplified so small edits show
+    out = np.zeros(d.shape + (3,), np.uint8)                          # black -> red -> yellow
+    out[..., 0] = np.clip(d * 2, 0, 1) * 255
+    out[..., 1] = np.clip(d * 2 - 1, 0, 1) * 255
+    out[..., 2] = np.clip(d * 2 - 1.6, 0, 1) * 160
+    buf = io.BytesIO()
+    Image.fromarray(out).save(buf, "PNG")
+    return buf.getvalue()

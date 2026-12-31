@@ -6,6 +6,14 @@ from PIL import Image, ImageOps
 
 Image.MAX_IMAGE_PIXELS = 120_000_000  # decompression-bomb guard
 
+try:  # iPhone photos (HEIC/HEIF). Optional: pip install pillow-heif   (or: pip install -e '.[heic]')
+    import pillow_heif
+
+    pillow_heif.register_heif_opener()
+    HEIC_OK = True
+except Exception:  # not installed, or no wheel for this machine
+    HEIC_OK = False
+
 
 def sniff(head: bytes) -> str:
     """Return 'image', 'video' or 'unknown'."""
@@ -17,8 +25,8 @@ def sniff(head: bytes) -> str:
         return "image"
     if head[4:8] == b"ftyp":
         brand = head[8:12]
-        if brand in (b"heic", b"heix", b"hevc", b"mif1", b"avif"):
-            return "unsupported-image"
+        if brand in (b"heic", b"heix", b"hevc", b"mif1", b"avif", b"heim", b"heis", b"hevm", b"hevs", b"msf1"):
+            return "image" if HEIC_OK else "unsupported-image"
         return "video"
     if head[:4] == b"\x1aE\xdf\xa3":  # webm / mkv
         return "video"
@@ -32,6 +40,8 @@ def image_format(head: bytes) -> str:
         return "JPEG"
     if head[:4] == b"\x89PNG":
         return "PNG"
+    if head[4:8] == b"ftyp":
+        return "HEIC"
     if head[:4] == b"RIFF":
         return "WebP"
     if head[:3] == b"GIF":

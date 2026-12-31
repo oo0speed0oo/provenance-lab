@@ -138,3 +138,26 @@ The private (Python) edition keeps every check so you can find it again. Nothing
 - Back it up by copying that one folder.
 
 The browser-only website edition never stores anything.
+
+
+## More in the private edition
+
+- **Compare two files.** Tick two items in the Library and press "Compare these two". You get both verdicts, a slider that fades between the pictures, a difference map (where they differ, amplified), and the same forensic panel side by side. Handy for an "original" next to a suspicious copy.
+- **Shareable report.** Open a saved item and press "Report picture" or "Report PDF". It makes a plain-words summary (verdict, what it found, and a reminder that it is a hint, not proof) you can send to a friend.
+- **Backup and restore.** "Download backup (.zip)" in the Library, or `plab backup FILE.zip`. Restore with the page or `plab restore FILE.zip`. Restoring only adds; it never overwrites or deletes. The zip also holds `index.csv`, a plain list of everything.
+- **Inbox folder.** `plab watch ~/plab-inbox --move-done` checks every photo or video that lands in that folder and saves it to the Library, then moves it to `checked/`. Files still being copied are left alone. On the AI box: `./box.sh watch-start`, `watch-stop`, `watch-status`.
+- **Paste a link.** A box under the drop area fetches a direct link to a photo or video. It refuses addresses that point at this machine or your private network (including Tailscale), checks every redirect, and limits size and time. Links from social sites are marked "limited evidence" because those sites re-compress everything. If `yt-dlp` is installed it is used for a short list of social sites (best effort, those sites change often). Turn the feature off with `PLAB_LINKS=off`.
+- **iPhone photos (HEIC).** `pip install -e '.[heic]'` adds support. Saved copies of HEIC photos are stored as JPEG so any browser can show them.
+- **Phone friendly.** The page works at phone width. Over Tailscale, open it in the phone's browser and pick a photo from the photo library. (Sharing straight into the page from other apps needs HTTPS, which plain Tailscale addresses do not have.)
+
+## Setting up detector models (run on the machine that can reach Hugging Face)
+
+```
+pip install -e '.[models]'
+plab models list                 # what is configured
+plab models licenses --write     # asks Hugging Face for each model's license and records it
+plab models test good-detector   # loads it, runs two demo pictures, shows timing
+plab models enable good-detector # refuses while the license is still marked UNVERIFIED
+```
+
+Then restart the server. These tools show what the model card says; whether the license fits your use is your call. Use `plab score FOLDER` on your own real and AI files to see whether a model actually helps.

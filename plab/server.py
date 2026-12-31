@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import tempfile
 import threading
 import time
@@ -12,11 +13,12 @@ from pathlib import Path
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, StreamingResponse
+from starlette.background import BackgroundTask
 from fastapi.staticfiles import StaticFiles
 
 from pydantic import BaseModel
 
-from . import __version__, extra, library, media, pipeline, settings
+from . import __version__, extra, fetch, library, media, pipeline, report, settings
 from .stages import detectors
 
 MAX_IMAGE = settings.max_image_mb() << 20
@@ -28,7 +30,7 @@ app = FastAPI(title="Provenance Lab", version=__version__)
 
 @app.get("/api/health")
 def health():
-    return {"ok": True, "version": __version__, "power": settings.power()}
+    return {"ok": True, "version": __version__, "power": settings.power(), "links": fetch.links_enabled(), "ytdlp": fetch.ytdlp_available()}
 
 
 @app.get("/api/detectors")
@@ -56,15 +58,15 @@ async def _save_upload(file: UploadFile) -> str:
     return path
 
 
-@app.post("/api/analyze")
-async def analyze(file: UploadFile = File(...), save: str = Form("1"), size: int = Form(None), keep_video: str = Form("0")):
-    name = os.path.basename((file.filename or "untitled").replace("\\", "/"))
-    path = await _save_upload(file)
-    do_save = library.enabled() and save == "1"
-
+def _check_response(path: str, name: str, do_save: bool, size, keep_video: bool, source: dict | None = None, cleanup: str | None = None):
+    """Run the pipeline on a temp file, stream the events, save to the library, and always delete the temp file."""
     def stream():
         kept, failed = [], False
         try:
+            if source:
+                ev = {"type": "source", **source}
+                kept.append(ev)
+                yield json.dumps(ev) + "\n"
             for ev in pipeline.run(path):
                 if ev["type"] == "error":
                     failed = True
@@ -73,17 +75,50 @@ async def analyze(file: UploadFile = File(...), save: str = Form("1"), size: int
                 yield json.dumps(ev) + "\n"
             if do_save and not failed and any(e["type"] == "verdict" for e in kept):
                 try:
-                    item = library.add_item(path, name, kept, size, keep_video == "1")
+                    item = library.add_item(path, name, kept, size, keep_video)
+                    if source and source.get("url"):
+                        item = library.update_item(item["id"], note=f"Source: {source['url']}")
                     yield json.dumps({"type": "saved", "item": item}) + "\n"
                 except Exception as e:  # saving must never break a finished check
                     yield json.dumps({"type": "save_error", "message": f"Could not save to the library: {type(e).__name__}: {e}"}) + "\n"
         finally:
-            try:
-                os.unlink(path)
-            except OSError:
-                pass
+            for target in (path, cleanup):
+                if target:
+                    try:
+                        shutil.rmtree(target) if os.path.isdir(target) else os.unlink(target)
+                    except OSError:
+                        pass
 
     return StreamingResponse(stream(), media_type="application/x-ndjson", headers={"Cache-Control": "no-store"})
+
+
+@app.post("/api/analyze")
+async def analyze(file: UploadFile = File(...), save: str = Form("1"), size: int = Form(None), keep_video: str = Form("0")):
+    name = os.path.basename((file.filename or "untitled").replace("\\", "/"))
+    path = await _save_upload(file)
+    return _check_response(path, name, library.enabled() and save == "1", size, keep_video == "1")
+
+
+@app.post("/api/analyze-url")
+async def analyze_url(url: str = Form(...), save: str = Form("1"), size: int = Form(None), keep_video: str = Form("0")):
+    if not fetch.links_enabled():
+        raise HTTPException(404, "Checking by link is turned off on this server.")
+    work = tempfile.mkdtemp(prefix="plab_link_")
+    try:
+        got = await run_in_threadpool(fetch.get, url, work, MAX_VIDEO)
+    except fetch.FetchError as e:
+        shutil.rmtree(work, ignore_errors=True)
+        raise HTTPException(400, str(e))
+    except BaseException:
+        shutil.rmtree(work, ignore_errors=True)
+        raise
+    with open(got["path"], "rb") as fh:
+        kind = media.sniff(fh.read(64))
+    if kind == "image" and os.path.getsize(got["path"]) > MAX_IMAGE:
+        shutil.rmtree(work, ignore_errors=True)
+        raise HTTPException(400, f"That photo is over {MAX_IMAGE >> 20} MB.")
+    source = {"host": got["host"], "url": got["url"], "limited": got["limited"], "message": fetch.LIMITED_MSG if got["limited"] else ""}
+    return _check_response(got["path"], got["name"], library.enabled() and save == "1", size, keep_video == "1", source, cleanup=work)
 
 
 # ---- Extra check (slow, local vision model). One at a time: the graphics cards may be shared. ----
@@ -217,6 +252,18 @@ def lib_list(q: str = "", call: str = "", kind: str = "", folder: str = "all", s
     return {**out, "folders": library.list_folders(), **library.stats()}
 
 
+@app.get("/api/library/compare")
+def lib_compare(a: str, b: str):
+    return {"stats": _lib(library.compare_stats, a, b)}
+
+
+@app.get("/api/library/compare/diff.png")
+def lib_compare_diff(a: str, b: str):
+    from fastapi.responses import Response
+
+    return Response(_lib(library.compare_diff_png, a, b), media_type="image/png", headers={"Cache-Control": "no-store"})
+
+
 @app.get("/api/library/items/{item_id}")
 def lib_item(item_id: str):
     return _lib(library.load_report, item_id)
@@ -240,6 +287,19 @@ def lib_copy(item_id: str, download: int = 0):
     item = library.get_item(item_id)
     name = os.path.splitext(item["name"])[0] + p.suffix
     return FileResponse(p, media_type=mt, filename=name if download else None, headers={"Cache-Control": "private, no-cache"})
+
+
+@app.get("/api/library/items/{item_id}/report")
+def lib_report(item_id: str, format: str = "png", download: int = 0):
+    from fastapi.responses import Response
+
+    if format not in ("png", "pdf"):
+        raise HTTPException(400, "Use format=png or format=pdf.")
+    data, mt, ext = _lib(report.render, item_id, format)
+    item = library.get_item(item_id)
+    base = "".join(c for c in os.path.splitext(item["name"])[0] if c.isalnum() or c in " ._-")[:60].strip() or "report"
+    disp = f'{"attachment" if download else "inline"}; filename="{base} - Provenance Lab report.{ext}"'
+    return Response(data, media_type=mt, headers={"Content-Disposition": disp, "Cache-Control": "no-store"})
 
 
 @app.patch("/api/library/items/{item_id}")
@@ -268,6 +328,37 @@ def lib_bulk(body: Bulk):
     if body.action == "move":
         return {"changed": _lib(library.move_items, body.ids, body.folder_id)}
     raise HTTPException(400, "Unknown action.")
+
+
+@app.get("/api/library/export")
+def lib_export():
+    _lib_guard()
+    fd, tmp = tempfile.mkstemp(prefix="plab_backup_", suffix=".zip")
+    os.close(fd)
+    try:
+        library.export_zip(tmp)
+    except BaseException:
+        os.unlink(tmp)
+        raise
+    name = time.strftime("provenance-lab-backup-%Y-%m-%d.zip")
+    return FileResponse(tmp, media_type="application/zip", filename=name, background=BackgroundTask(os.unlink, tmp))
+
+
+@app.post("/api/library/import")
+async def lib_import(file: UploadFile = File(...)):
+    _lib_guard()
+    fd, tmp = tempfile.mkstemp(prefix="plab_restore_", suffix=".zip")
+    size = 0
+    try:
+        with os.fdopen(fd, "wb") as out:
+            while chunk := await file.read(1 << 20):
+                size += len(chunk)
+                if size > MAX_VIDEO:
+                    raise HTTPException(413, f"Backup is over {MAX_VIDEO >> 20} MB.")
+                out.write(chunk)
+        return await run_in_threadpool(_lib, library.import_zip, tmp, MAX_VIDEO * 4)
+    finally:
+        os.unlink(tmp)
 
 
 @app.post("/api/library/folders")

@@ -106,6 +106,61 @@ def cmd_extra(a):
     return 0
 
 
+def cmd_backup(a):
+    from . import library
+
+    r = library.export_zip(a.out)
+    print(f"Wrote {a.out}: {r['items']} items, {r['folders']} folders, {r['bytes'] / 1048576:.1f} MB")
+
+
+def cmd_restore(a):
+    from . import library
+
+    try:
+        r = library.import_zip(a.file)
+    except ValueError as e:
+        print("error:", e, file=sys.stderr)
+        return 1
+    print(f"Added {r['added']} items ({r['skipped']} skipped because they were already there or incomplete), {r['folders_added']} new folders.")
+
+
+def cmd_watch(a):
+    from . import watch
+
+    try:
+        n = watch.run(a.folder, every=a.every, once=a.once, move_done=a.move_done)
+    except ValueError as e:
+        print("error:", e, file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        print("\nStopped.")
+        return 0
+    print(f"Checked {n} file(s).")
+
+
+def cmd_models(a):
+    from . import models
+
+    if a.action == "list":
+        return models.cmd_list()
+    if a.action == "licenses":
+        return models.cmd_licenses(write=a.write)
+    if a.action in ("enable", "disable"):
+        if not a.id:
+            print("Say which one: plab models", a.action, "ID", file=sys.stderr)
+            return 1
+        try:
+            return models.cmd_enable(a.id, on=a.action == "enable", force=a.force)
+        except ValueError as e:
+            print("error:", e, file=sys.stderr)
+            return 1
+    try:
+        return models.cmd_test(a.id)
+    except ValueError as e:
+        print("error:", e, file=sys.stderr)
+        return 1
+
+
 def cmd_serve(a):
     import uvicorn
 
@@ -131,6 +186,13 @@ def main():
     s = sub.add_parser("batch"); s.add_argument("folder"); s.add_argument("--out", default="plab-results.csv"); s.set_defaults(fn=cmd_batch)
     s = sub.add_parser("score"); s.add_argument("folder", help="folder containing 'real' and 'ai' subfolders"); s.add_argument("--out", default="plab-score.csv"); s.set_defaults(fn=cmd_score)
     s = sub.add_parser("extra"); s.add_argument("file"); s.set_defaults(fn=cmd_extra)
+    s = sub.add_parser("backup"); s.add_argument("out", help="zip file to write"); s.set_defaults(fn=cmd_backup)
+    s = sub.add_parser("restore"); s.add_argument("file", help="backup zip to add to the library"); s.set_defaults(fn=cmd_restore)
+    s = sub.add_parser("watch"); s.add_argument("folder"); s.add_argument("--every", type=float, default=10.0, help="seconds between looks"); s.add_argument("--once", action="store_true"); s.add_argument("--move-done", action="store_true", help="move checked files into a 'checked' subfolder"); s.set_defaults(fn=cmd_watch)
+    s = sub.add_parser("models", help="set up detector models (run this on the machine that can reach Hugging Face)")
+    s.add_argument("action", choices=["list", "licenses", "test", "enable", "disable"]); s.add_argument("id", nargs="?")
+    s.add_argument("--write", action="store_true", help="licenses: write what the model card says into detectors.yaml")
+    s.add_argument("--i-checked-the-license", dest="force", action="store_true"); s.set_defaults(fn=cmd_models)
     s = sub.add_parser("demo"); s.add_argument("outdir"); s.set_defaults(fn=cmd_demo)
     a = p.parse_args()
     if a.power:

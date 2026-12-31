@@ -76,3 +76,8 @@ Read the "fair use" / "acceptable use" and CPU-limit sections of your hosting te
 ## Library on a shared server
 
 The private edition saves a copy and a report of every check (see the README). If you run it for other people, turn that off with `PLAB_LIBRARY=off` so their files are not kept, or keep it only on a machine that just you can reach (for example over Tailscale).
+
+
+## Fetching links, inbox and backups on a shared server
+
+If other people can reach the server, consider `PLAB_LINKS=off` (no fetching of addresses), `PLAB_LIBRARY=off` (nothing is kept) and do not run `plab watch`. On a private machine reachable only by you (for example over Tailscale) all of them are fine.

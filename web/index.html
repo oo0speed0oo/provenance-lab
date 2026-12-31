@@ -89,6 +89,36 @@ textarea{resize:vertical}
 .selbar select{width:auto;background:var(--card);color:var(--ink)}
 .selbar .btn{background:var(--bg);color:var(--ink)} .selbar .btn.danger{background:var(--ai);color:#fff}
 .empty{text-align:center;padding:40px 12px;color:var(--mut)}
+
+.cmpcols{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.cmpcol{display:flex;flex-direction:column;gap:10px;min-width:0}
+.cmpcol img{width:100%;max-height:420px;object-fit:contain;background:var(--soft);border-radius:12px;display:block}
+.blend{position:relative;max-width:560px;margin:0 auto;border-radius:12px;overflow:hidden;background:var(--soft)}
+.blend img{width:100%;display:block}.blend img+img{position:absolute;inset:0;height:100%;object-fit:fill}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}
+.pair figure{margin:0;min-width:0;cursor:zoom-in}.pair img{width:100%;border-radius:10px;background:#0b0b10;display:block}
+.pair figcaption{font-size:13px;color:var(--mut);margin-top:4px;overflow-wrap:anywhere}
+.linkrow{display:flex;gap:10px;margin-top:14px;max-width:760px;margin-left:auto;margin-right:auto}
+.linkrow input{flex:1 1 auto}
+@media (max-width:640px){
+  .wrap{padding:18px 12px 48px;gap:16px}
+  .card{padding:16px;border-radius:16px}
+  .drop{padding:34px 14px}
+  .btn{min-height:44px;padding:10px 14px}
+  .tab{min-height:44px}
+  input[type=text],input[type=search],select,textarea{font-size:16px;min-height:44px}
+  .row label{flex-basis:100%}
+  .row>.btn,.row>a.btn,.row>select{flex:1 1 100%!important;margin-left:0!important;text-align:center}
+  .toolbar>*{flex:1 1 100%!important}
+  .lgrid{grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+  .selbar{bottom:8px;padding:10px 12px}.selbar select{flex:1 1 100%;width:100%}.selbar .btn{flex:1 1 40%}
+  .cmpcols,.pair{grid-template-columns:1fr}
+  .linkrow{flex-direction:column}
+  .vote .sc{flex:1 1 100%;text-align:left}
+  .stage .res{flex-basis:100%}
+  .filebar .btn{flex:1 1 100%}
+  .preview{min-height:200px}
+}
 [hidden]{display:none!important}
 details summary{cursor:pointer;font-weight:700}
 </style>
@@ -109,6 +139,8 @@ details summary{cursor:pointer;font-weight:700}
       <p style="margin:0"><b>Drop a photo or video here</b><br><span class="mut">or click to choose · JPG, PNG, WebP, MP4, MOV, WebM · you can also paste an image</span></p>
       <input id="file" type="file" accept="image/*,video/*" hidden>
     </div>
+    <div class="linkrow" id="linkBox" hidden><input type="text" id="linkUrl" inputmode="url" autocapitalize="off" autocomplete="off" placeholder="...or paste a link to a photo or video" aria-label="Link to a photo or video"><button class="btn" id="linkGo">Check link</button></div>
+    <div class="small mut" id="linkMsg" style="text-align:center;margin-top:8px" role="status"></div>
     <div class="opts" id="saveOpts" hidden>
       <label><input type="checkbox" id="optSave" checked> Save to my library</label>
       <label>Saved photo size <select id="optSize"><option value="800">Small (800 px)</option><option value="1600">Medium (1600 px)</option><option value="0">Original</option></select></label>
@@ -123,6 +155,8 @@ details summary{cursor:pointer;font-weight:700}
       <div class="small" id="fstat" style="font-weight:600"></div>
       <button class="btn" id="again">Check another file</button>
     </div>
+
+    <div class="notice" id="srcNote" hidden></div>
 
     <div class="hero" id="hero" hidden>
       <div class="preview" id="preview"></div>
@@ -147,6 +181,11 @@ details summary{cursor:pointer;font-weight:700}
         <select id="itShrink" style="width:auto;flex:0 1 auto"><option value="side:800">Shrink photo to 800 px</option><option value="side:400">Shrink photo to 400 px</option><option value="smallpanels">Make forensic panels smaller</option><option value="panels">Remove forensic panels</option><option value="copy">Remove saved photo or video</option></select>
         <button class="btn alt" id="itShrinkGo">Free space</button>
         <button class="btn danger" id="itDelete" style="margin-left:auto">Delete</button>
+      </div>
+      <div class="row" style="align-items:center">
+        <span class="small mut" style="flex:0 0 auto">Send to a friend:</span>
+        <a class="btn alt" id="itRepPng" target="_blank" rel="noopener">Report picture</a>
+        <a class="btn alt" id="itRepPdf">Report PDF</a>
       </div>
       <div class="small" id="itMsg" style="margin-top:10px" role="status"></div>
     </div>
@@ -189,6 +228,11 @@ details summary{cursor:pointer;font-weight:700}
         <button class="btn alt" id="fRenameGo" style="flex:0 0 auto">Rename</button>
         <button class="btn alt" id="fDelete" style="flex:0 0 auto">Delete folder (items stay)</button>
       </div>
+      <div class="row" style="margin-top:0;align-items:center">
+        <a class="btn alt" id="bkDownload" href="/api/library/export" download style="flex:0 0 auto">Download backup (.zip)</a>
+        <label style="flex:0 0 auto;flex-direction:row;align-items:center;gap:8px"><span class="btn alt" style="cursor:pointer" id="bkPick">Restore from backup</span><input type="file" id="bkFile" accept=".zip,application/zip" hidden></label>
+        <span class="small mut" style="flex:1 1 200px">A backup is one zip with every saved check, folder and note. Restoring only adds; it never overwrites.</span>
+      </div>
       <div class="small" id="libMsg" role="status"></div>
     </div>
     <div class="lgrid" id="lgrid"></div>
@@ -197,9 +241,31 @@ details summary{cursor:pointer;font-weight:700}
       <b id="selN"></b>
       <select id="bulkFolder" aria-label="Move to folder"></select>
       <button class="btn" id="bulkMove">Move</button>
+      <button class="btn" id="bulkCompare" hidden>Compare these two</button>
       <button class="btn danger" id="bulkDelete">Delete</button>
       <button class="btn" id="selClear">Clear</button>
     </div>
+  </section>
+
+  <section id="cmpView" hidden class="wrap" style="padding:0;width:100%;max-width:none">
+    <div class="card">
+      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;align-items:center"><h2>Compare</h2><button class="btn alt" id="cmpBack">Back to library</button></div>
+      <div class="notice" id="cmpSummary" style="margin-top:12px">Loading…</div>
+    </div>
+    <div class="cmpcols" id="cmpCols"></div>
+    <div class="card" id="cmpBlendCard" hidden>
+      <h2>Slide between them</h2>
+      <p class="mut small" style="margin:4px 0 12px">Drag to fade from the first picture to the second. Switch on the difference map to see where they differ (brighter means a bigger difference, amplified 4x).</p>
+      <div class="blend" id="cmpBlend"></div>
+      <div class="row" style="align-items:center;max-width:560px;margin:12px auto 0"><label style="flex:1 1 200px">First <input type="range" id="cmpRange" min="0" max="100" value="0" style="width:100%"> Second</label>
+        <label style="flex:0 0 auto;flex-direction:row;align-items:center;gap:8px"><input type="checkbox" id="cmpDiff"> Show difference map</label></div>
+    </div>
+    <div class="card" id="cmpPanelCard" hidden>
+      <h2>Forensic panels, side by side</h2>
+      <div class="row" style="margin-top:8px"><label>Panel <select id="cmpPanelSel"></select></label></div>
+      <div class="pair" id="cmpPair"></div>
+    </div>
+    <div class="card" id="cmpEvCard" hidden><h2>Evidence found</h2><div class="pair" id="cmpEv"></div></div>
   </section>
 
   <footer class="small mut">
@@ -221,7 +287,7 @@ let panelsAll=[], sigAll=[], previewURL=null, run=0, curFile=null, extraTimer=nu
 
 function reset(){
   run++;panelsAll=[];sigAll=[];
-  ['hero','votesCard','evCard','panelCard','extraCard'].forEach(i=>$('#'+i).hidden=true);stopExtra();$('#extraBody').innerHTML='';curFile=null;curItem=null;$('#itemCard').hidden=true;$('#itMsg').textContent='';
+  ['hero','votesCard','evCard','panelCard','extraCard'].forEach(i=>$('#'+i).hidden=true);stopExtra();$('#extraBody').innerHTML='';curFile=null;curItem=null;$('#itemCard').hidden=true;$('#itMsg').textContent='';$('#srcNote').hidden=true;
   $('#stages').innerHTML='';$('#votes').innerHTML='';$('#evs').innerHTML='';$('#panels').innerHTML='';$('#vcard').innerHTML='';
   if(previewURL){URL.revokeObjectURL(previewURL);previewURL=null}
 }
@@ -320,7 +386,8 @@ function handle(ev,file,my){
       const b=ev.id==='verdict'?['','Done']:badge(ev);const p=r.querySelector('[data-pill]');p.className='pill '+b[0];p.textContent=b[1]}
     addEvidence(ev.signals||[]);addVotes(ev.votes||[]);addPanels(ev.panels||[]);return}
   if(ev.type==='verdict'){showVerdict(ev,ev.verdict);$('#fmeta').textContent+=' · '+ev.dims;if(file)curFile=file;initExtra(my);return}
-  if(ev.type==='saved'){curItem=ev.item;showItemCard('Saved to your library.');refreshStats();return}
+  if(ev.type==='source'){showSource(ev);return}
+  if(ev.type==='saved'){curItem=ev.item;showItemCard('Saved to your library.');refreshStats();if(!curFile){$('#preview').innerHTML=(ev.item.kind==='video'&&ev.item.has_copy)?'<video controls muted playsinline src="/api/library/items/'+ev.item.id+'/copy"></video>':'<img alt="Saved copy" src="/api/library/items/'+ev.item.id+(ev.item.has_copy?'/copy':'/thumb')+'">';$('#fname').textContent=ev.item.name}return}
   if(ev.type==='save_error'){$('#itemCard').hidden=false;$('#itMsg').textContent=ev.message}
 }
 async function analyse(file){
@@ -337,10 +404,36 @@ async function analyse(file){
     if(libOn){fd.append('save',$('#optSave').checked?'1':'0');fd.append('size',$('#optSize').value);fd.append('keep_video',$('#optVideo').checked?'1':'0')}
     const res=await fetch('/api/analyze',{method:'POST',body:fd});
     if(!res.ok){let m='Upload failed.';try{m=(await res.json()).detail||m}catch(e){}throw new Error(m)}
-    const rd=res.body.getReader(),dec=new TextDecoder();let buf='';
-    for(;;){const {done,value}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});
-      let i;while((i=buf.indexOf('\n'))>=0){const line=buf.slice(0,i);buf=buf.slice(i+1);if(line.trim())handle(JSON.parse(line),file,my)}}
+    await readEvents(res,file,my);
   }catch(e){if(my===run){$('#fstat').textContent='';$('#vcard').innerHTML='<div class="notice">'+esc(e.message||'Something went wrong.')+'</div>'}}
+}
+async function readEvents(res,file,my){
+  const rd=res.body.getReader(),dec=new TextDecoder();let buf='';
+  for(;;){const {done,value}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});
+    let i;while((i=buf.indexOf('\n'))>=0){const line=buf.slice(0,i);buf=buf.slice(i+1);if(line.trim())handle(JSON.parse(line),file,my)}}
+}
+function showSource(ev){
+  const n=$('#srcNote');n.hidden=false;
+  n.textContent='Fetched from '+ev.host+'. '+(ev.limited?ev.message:'Only the file itself was downloaded. Nothing else was kept from that site.');
+  $('#fname').textContent=ev.url.split('/').pop()||ev.host}
+async function analyseLink(url){
+  url=(url||'').trim();if(!url)return;
+  $('#linkMsg').textContent='';$('#linkGo').disabled=true;
+  try{
+    const fd=new FormData();fd.append('url',url);
+    if(libOn){fd.append('save',$('#optSave').checked?'1':'0');fd.append('size',$('#optSize').value);fd.append('keep_video',$('#optVideo').checked?'1':'0')}
+    $('#linkMsg').textContent='Fetching the link…';
+    const res=await fetch('/api/analyze-url',{method:'POST',body:fd});
+    if(!res.ok){let m='Could not fetch that link.';try{m=(await res.json()).detail||m}catch(e){}throw new Error(m)}
+    $('#linkMsg').textContent='';
+    reset();const my=run;
+    $('#dropSec').hidden=true;$('#work').hidden=false;$('#hero').hidden=false;
+    $('#fname').textContent='Link';$('#fmeta').textContent='';$('#fstat').textContent='Analysing…';$('#ext').textContent='LINK';
+    $('#preview').innerHTML='<div class="mut small" style="padding:20px;text-align:center">The preview appears once it is saved.</div>';
+    $('#vcard').innerHTML='<div class="eyebrow">Overall verdict</div><div class="vlabel" style="color:var(--mut)">Working…</div>';
+    try{await readEvents(res,null,my)}catch(e){if(my===run){$('#fstat').textContent='';$('#vcard').innerHTML='<div class="notice">'+esc(e.message||'Something went wrong.')+'</div>'}}
+  }catch(e){$('#linkMsg').textContent=e.message}
+  $('#linkGo').disabled=false;
 }
 const drop=$('#drop'),fin=$('#file');
 drop.addEventListener('click',()=>fin.click());
@@ -365,7 +458,7 @@ const jb=(m,b)=>({method:m,headers:{'Content-Type':'application/json'},body:JSON
 function twoStep(btn,label,action){let armed=false,t=null;const orig=btn.textContent;
   btn.addEventListener('click',()=>{if(!armed){armed=true;btn.textContent=label;t=setTimeout(()=>{armed=false;btn.textContent=orig},4500);return}
     clearTimeout(t);armed=false;btn.textContent=orig;action()})}
-function showView(v){$('#checkView').hidden=v!=='check';$('#libView').hidden=v!=='lib';
+function showView(v){$('#checkView').hidden=v!=='check';$('#libView').hidden=v!=='lib';$('#cmpView').hidden=v!=='cmp';
   $('#tabCheck').classList.toggle('on',v==='check');$('#tabLib').classList.toggle('on',v==='lib');
   if(v==='lib')loadLib()}
 function setStats(j){if(!j)return;LS.stats={count:j.count,bytes:j.bytes,unsorted:j.unsorted,path:j.path};if(j.folders)LS.folders=j.folders;
@@ -382,6 +475,7 @@ function showItemCard(msg){
   folderOptions($('#itFolder'),true,it.folder_id==null?'':it.folder_id);
   $('#itInfo').textContent='Saved '+when(it.saved)+' · '+mb(it.disk_bytes)+' on disk'+(it.has_copy?'':' · no saved copy')+(it.has_panels?' · panels are compressed copies':' · no panels');
   const d=$('#itDownload');d.hidden=!it.has_copy;if(it.has_copy){d.href='/api/library/items/'+it.id+'/copy?download=1'}
+  $('#itRepPng').href='/api/library/items/'+it.id+'/report';$('#itRepPdf').href='/api/library/items/'+it.id+'/report?format=pdf&download=1';
   $('#itMsg').textContent=msg||'';
 }
 async function loadLib(more){
@@ -405,7 +499,43 @@ function renderLib(){
     +'<div class="small mut">'+esc(when(it.saved))+' · '+mb(it.disk_bytes)+'</div>'
     +(it.folder?'<div class="small mut">Folder: '+esc(it.folder)+'</div>':'')+(it.note?'<div class="small mut" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="'+esc(it.note)+'">'+esc(it.note)+'</div>':'')+'</div></div>').join('');
   $('#lmore').hidden=LS.items.length>=LS.total;
-  $('#selbar').hidden=!LS.sel.size;$('#selN').textContent=LS.sel.size+' selected';
+  $('#selbar').hidden=!LS.sel.size;$('#selN').textContent=LS.sel.size+' selected';$('#bulkCompare').hidden=LS.sel.size!==2;
+}
+
+let cmpState={};
+function evSummary(events){
+  const sig=events.filter(e=>e.type==='stage_done').flatMap(e=>e.signals||[]);
+  const votes=events.filter(e=>e.type==='stage_done').flatMap(e=>e.votes||[]);
+  return {ai:sig.filter(s=>s.dir==='ai').length,real:sig.filter(s=>s.dir==='real').length,votesAi:votes.filter(v=>v.call==='ai').length,votes:votes.length,sig}
+}
+function panelsOf(events){return events.filter(e=>e.type==='stage_done').flatMap(e=>e.panels||[])}
+function renderPair(){
+  const t=$('#cmpPanelSel').value;
+  $('#cmpPair').innerHTML=cmpState.reps.map((r,i)=>{const p=panelsOf(r.events).find(x=>x.title===t);
+    return '<figure>'+(p?'<img alt="'+esc(t)+'" src="'+p.png+'">':'<div class="mut small">This one has no saved "'+esc(t)+'" panel.</div>')+'<figcaption>'+(i?'Second':'First')+': '+esc(r.item.name)+'</figcaption></figure>'}).join('')
+}
+async function openCompare(a,b){
+  showView('cmp');$('#cmpSummary').textContent='Loading…';$('#cmpCols').innerHTML='';['cmpBlendCard','cmpPanelCard','cmpEvCard'].forEach(i=>$('#'+i).hidden=true);
+  try{
+    const [ra,rb,st]=await Promise.all([api('/api/library/items/'+a),api('/api/library/items/'+b),api('/api/library/compare?a='+a+'&b='+b)]);
+    cmpState={reps:[ra,rb],a:'/api/library/items/'+a+(ra.item.has_copy&&ra.item.kind==='image'?'/copy':'/thumb'),b:'/api/library/items/'+b+(rb.item.has_copy&&rb.item.kind==='image'?'/copy':'/thumb'),diff:'/api/library/compare/diff.png?a='+a+'&b='+b};
+    const s=st.stats;
+    $('#cmpSummary').textContent=s.summary+(s.note?' '+s.note:'')+' (Picture match score '+Math.round(s.similarity*100)+'%, about '+Math.round(s.changed_area_pct)+'% of the picture differs.)';
+    $('#cmpCols').innerHTML=[ra,rb].map((r,i)=>{const it=r.item,ev=evSummary(r.events);
+      return '<div class="card cmpcol"><div class="eyebrow" style="margin:0">'+(i?'Second':'First')+'</div><img alt="" src="/api/library/items/'+it.id+(it.has_copy&&it.kind==='image'?'/copy':'/thumb')+'"><b style="overflow-wrap:anywhere">'+esc(it.name)+'</b>'+pillFor(it)
+      +'<div class="small mut">Score '+it.score+' · '+ev.ai+' hint(s) toward AI · '+ev.real+' toward real'+(ev.votes?' · '+ev.votesAi+' of '+ev.votes+' detectors say AI':'')+'</div><div class="small mut">'+esc(when(it.saved))+' · '+esc(it.dims||'')+'</div>'
+      +'<button class="btn alt" data-open="'+it.id+'">Open full report</button></div>'}).join('');
+    $('#cmpCols').onclick=e=>{const o=e.target.closest('[data-open]');if(o)openItem(o.dataset.open)};
+    // slide / difference
+    $('#cmpBlend').innerHTML='<img alt="First" src="'+cmpState.a+'"><img alt="Second" src="'+cmpState.b+'" style="opacity:0">';
+    $('#cmpRange').value=0;$('#cmpRange').disabled=false;$('#cmpDiff').checked=false;$('#cmpBlendCard').hidden=false;
+    // panels
+    const ta=panelsOf(ra.events).map(p=>p.title),tb=panelsOf(rb.events).map(p=>p.title);const titles=[...new Set(ta.concat(tb))];
+    if(titles.length){$('#cmpPanelSel').innerHTML=titles.map(t=>'<option>'+esc(t)+'</option>').join('');renderPair();$('#cmpPanelCard').hidden=false}
+    // evidence
+    $('#cmpEv').innerHTML=[ra,rb].map(r=>'<div>'+(evSummary(r.events).sig.map(s=>'<div class="ev '+s.dir+'"><span class="tag">'+(s.dir==='ai'?'Hints AI':'Hints real')+'</span><b>'+esc(s.title)+'</b><p>'+esc(s.text)+'</p></div>').join('')||'<div class="mut small">No hints either way.</div>')+'</div>').join('');
+    $('#cmpEvCard').hidden=false;
+  }catch(e){$('#cmpSummary').textContent=e.message}
 }
 async function openItem(id){
   showView('check');reset();const my=run;
@@ -442,7 +572,7 @@ function initLibrary(cfg){
   $('#lmore').addEventListener('click',()=>{LS.offset=LS.items.length;loadLib(true)});
   $('#lgrid').addEventListener('click',e=>{
     const c=e.target.closest('.lcard');if(!c)return;const id=c.dataset.id;
-    if(e.target.classList.contains('lsel')){e.target.checked?LS.sel.add(id):LS.sel.delete(id);c.classList.toggle('sel',e.target.checked);$('#selbar').hidden=!LS.sel.size;$('#selN').textContent=LS.sel.size+' selected';return}
+    if(e.target.classList.contains('lsel')){e.target.checked?LS.sel.add(id):LS.sel.delete(id);c.classList.toggle('sel',e.target.checked);$('#selbar').hidden=!LS.sel.size;$('#selN').textContent=LS.sel.size+' selected';$('#bulkCompare').hidden=LS.sel.size!==2;return}
     openItem(id)});
   $('#selClear').addEventListener('click',()=>{LS.sel.clear();renderLib()});
   $('#bulkMove').addEventListener('click',async()=>{try{const v=$('#bulkFolder').value;
@@ -466,8 +596,25 @@ function initLibrary(cfg){
       showItemCard('Freed '+mb(Math.max(0,before-curItem.disk_bytes))+'. The verdict and evidence are kept.')}catch(e){msg(e.message)}});
   twoStep($('#itDelete'),'Click again to delete',async()=>{if(!curItem)return;try{
     await api('/api/library/items/'+curItem.id,{method:'DELETE'});reset();$('#work').hidden=true;$('#dropSec').hidden=false;await refreshStats();showView('lib')}catch(e){msg(e.message)}});
+  // backup and restore
+  $('#bkPick').addEventListener('click',()=>$('#bkFile').click());
+  $('#bkFile').addEventListener('change',async e=>{const f=e.target.files[0];if(!f)return;$('#libMsg').textContent='Restoring…';
+    try{const fd=new FormData();fd.append('file',f);const r=await api('/api/library/import',{method:'POST',body:fd});
+      $('#libMsg').textContent='Added '+r.added+' item(s)'+(r.skipped?', skipped '+r.skipped+' (already there or incomplete)':'')+(r.folders_added?', '+r.folders_added+' new folder(s)':'')+'.';await loadLib()}
+    catch(err){$('#libMsg').textContent=err.message}e.target.value=''});
+  // compare
+  $('#bulkCompare').addEventListener('click',()=>{const [a,b]=[...LS.sel];if(a&&b)openCompare(a,b)});
+  $('#cmpBack').addEventListener('click',()=>showView('lib'));
+  $('#cmpRange').addEventListener('input',e=>{const t=document.querySelector('#cmpBlend img+img');if(t)t.style.opacity=e.target.value/100});
+  $('#cmpDiff').addEventListener('change',e=>{const t=document.querySelector('#cmpBlend img+img');if(!t)return;
+    t.src=e.target.checked?cmpState.diff:cmpState.b;t.style.opacity=e.target.checked?1:$('#cmpRange').value/100;$('#cmpRange').disabled=e.target.checked});
+  $('#cmpPanelSel').addEventListener('change',renderPair);
+  $('#cmpView').addEventListener('click',e=>{const f=e.target.closest('.pair img');if(f){$('#lb img').src=f.src;$('#lb').classList.add('on')}});
 }
 fetch('/api/library/config').then(r=>r.json()).then(initLibrary).catch(()=>{});
+fetch('/api/health').then(r=>r.json()).then(h=>{if(h.links){$('#linkBox').hidden=false;
+  $('#linkGo').addEventListener('click',()=>analyseLink($('#linkUrl').value));
+  $('#linkUrl').addEventListener('keydown',e=>{if(e.key==='Enter')analyseLink($('#linkUrl').value)})}}).catch(()=>{});
 })();
 </script>
 </body>

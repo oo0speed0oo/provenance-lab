@@ -153,10 +153,21 @@ def test_rejects_garbage(tmp_path):
     assert evs[0]["type"] == "error"
 
 
-def test_rejects_heic_with_helpful_message(tmp_path):
+def test_rejects_heic_with_helpful_message(tmp_path, monkeypatch):
+    from plab import media
+    monkeypatch.setattr(media, "HEIC_OK", False)          # as on a machine without pillow-heif
     p = tmp_path / "x.heic"
     p.write_bytes(b"\x00\x00\x00\x18ftypheic" + b"\x00" * 60)
-    assert "JPG or PNG" in events(p)[0]["message"]
+    assert "JPG or PNG" in events(p)[0]["message"] and "pillow-heif" in events(p)[0]["message"]
+
+
+def test_corrupt_heic_gives_a_clean_error_when_support_is_on(tmp_path, monkeypatch):
+    from plab import media
+    monkeypatch.setattr(media, "HEIC_OK", True)
+    p = tmp_path / "x.heic"
+    p.write_bytes(b"\x00\x00\x00\x18ftypheic" + b"\x00" * 60)
+    evs = events(p)
+    assert any(e["type"] in ("error", "stage_done") for e in evs)       # no crash
 
 
 def test_verdict_math():

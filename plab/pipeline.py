@@ -36,7 +36,7 @@ def run(path: str, detector_list=None) -> Iterator[dict]:
         head = f.read(64)
     kind = media.sniff(head)
     if kind == "unsupported-image":
-        yield {"type": "error", "message": "HEIC/AVIF photos can't be opened here. Export it as JPG or PNG first."}
+        yield {"type": "error", "message": "HEIC/AVIF photos can't be opened on this machine yet. Export it as JPG or PNG first, or install support with:  pip install pillow-heif"}
         return
     if kind not in ("image", "video"):
         yield {"type": "error", "message": "That doesn't look like an image or video file we can read (JPG, PNG, WebP, MP4, MOV, WebM)."}
