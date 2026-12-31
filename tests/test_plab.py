@@ -179,6 +179,7 @@ def test_server_end_to_end(files):
     with open(files / "real.jpg", "rb") as f:
         r = c.post("/api/analyze", files={"file": ("a.jpg", f, "image/jpeg")})
     evs = [json.loads(l) for l in r.text.splitlines()]
-    assert evs[0]["type"] == "plan" and evs[-1]["type"] == "verdict"
+    assert evs[0]["type"] == "plan" and any(e["type"] == "verdict" for e in evs)
+    assert evs[-1]["type"] == "saved"          # the private edition keeps each check in its library
     r = c.post("/api/analyze", files={"file": ("a.txt", b"hello world" * 20, "text/plain")})
     assert json.loads(r.text.splitlines()[0])["type"] == "error"

@@ -123,3 +123,18 @@ If [Ollama](https://ollama.com) with a vision model is running on the same machi
 This is a weak opinion, not evidence. It never changes the verdict. It also runs one check at a time and unloads the model afterwards so a shared graphics card is freed.
 
 Command line: `plab extra FILE`. Settings: `PLAB_OLLAMA_URL`, `PLAB_OLLAMA_MODEL`, `PLAB_EXTRA_FRAMES`, `PLAB_EXTRA_TIMEOUT`.
+
+
+## Library (private edition)
+
+The private (Python) edition keeps every check so you can find it again. Nothing is shared or sent anywhere.
+
+- **Saved automatically.** Each check keeps the verdict, all the evidence, the forensic panels, a preview and a smaller copy of the photo, so you can reopen it later exactly as it looked. Untick "Save to my library" before you drop a file to keep nothing. Videos keep a preview picture and the report; tick "Keep video file too" to keep the video.
+- **Search.** By file name, your own note, folder, or the verdict text. Filter by verdict or by photo/video, and sort by date, name, how AI-looking it was, or size on disk.
+- **Folders, move, rename, notes, delete.** Select several items to move or delete them together. Deleting really removes the files from disk. Deleting a folder keeps its items (they go to Unsorted).
+- **Free space.** Shrink a saved photo, make the panels smaller, remove the panels, or remove the saved copy. The verdict and evidence always stay.
+- **Where it lives.** `~/.plab/library` by default. Set `PLAB_LIBRARY=/some/folder` to move it, `PLAB_SAVE_SIZE=800` to change the default saved-photo size (0 keeps the original), or `PLAB_LIBRARY=off` to turn saving off on a shared server.
+- Saved panels are compressed copies (about 7x smaller than the originals), so they are good for looking back, not for re-measuring. Re-drop the original file to measure again.
+- Back it up by copying that one folder.
+
+The browser-only website edition never stores anything.

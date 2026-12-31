@@ -71,3 +71,8 @@ plab --power batch ~/Pictures --out results.csv
 ### Checking your hosting provider
 
 Read the "fair use" / "acceptable use" and CPU-limit sections of your hosting terms. Sustained high CPU is what usually triggers warnings, and power mode can cause it. Shared hosting with a control panel (cPanel and similar) can't run the Python edition at all; use the browser edition there.
+
+
+## Library on a shared server
+
+The private edition saves a copy and a report of every check (see the README). If you run it for other people, turn that off with `PLAB_LIBRARY=off` so their files are not kept, or keep it only on a machine that just you can reach (for example over Tailscale).

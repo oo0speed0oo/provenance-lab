@@ -59,6 +59,36 @@ h2{margin:0;font-size:21px;letter-spacing:-.01em}
 .panels figcaption{font-size:13px;color:var(--mut);margin-top:6px}.panels figcaption b{display:block;color:var(--ink);font-size:14px}
 #lb{position:fixed;inset:0;background:rgba(8,8,16,.9);display:none;align-items:center;justify-content:center;padding:16px;z-index:9;cursor:zoom-out}
 #lb.on{display:flex}#lb img{max-width:96vw;max-height:90vh;border-radius:10px}
+
+.tabs{display:flex;gap:8px;margin-top:16px;flex-wrap:wrap}
+.tab{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:99px;padding:8px 16px;font:inherit;font-weight:700;font-size:14px;cursor:pointer}
+.tab.on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.btn.alt{background:var(--soft);color:var(--ink)} .btn.danger{background:var(--ai);color:#fff}
+.btn:disabled{opacity:.5;cursor:not-allowed}
+a.btn{text-decoration:none;display:inline-block}
+.row{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;margin-top:12px}
+.row label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--mut);flex:1 1 220px;min-width:0}
+input[type=text],input[type=search],select,textarea{font:inherit;font-size:15px;padding:9px 11px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);min-width:0;width:100%}
+textarea{resize:vertical}
+.opts{display:flex;flex-wrap:wrap;gap:16px;align-items:center;justify-content:center;margin-top:14px;font-size:14px;color:var(--mut)}
+.opts select{width:auto}
+.fchips{display:flex;flex-wrap:wrap;gap:8px}
+.fchip{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:99px;padding:6px 14px;font:inherit;font-size:14px;cursor:pointer}
+.fchip.on{background:var(--brand);color:#fff;border-color:var(--brand)}
+.toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.toolbar>*{flex:1 1 150px}.toolbar input[type=search]{flex:3 1 240px}
+.lgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:14px}
+.lcard{border:1px solid var(--line);border-radius:16px;background:var(--card);overflow:hidden;cursor:pointer;position:relative;display:flex;flex-direction:column}
+.lcard:hover{border-color:var(--brand)} .lcard.sel{outline:3px solid var(--brand)}
+.lcard img{width:100%;aspect-ratio:4/3;object-fit:cover;display:block;background:var(--soft)}
+.lcard .lb{padding:10px 12px;display:flex;flex-direction:column;gap:5px;min-width:0}
+.lcard .nm{font-weight:700;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lcard .lsel{position:absolute;top:8px;left:8px;width:22px;height:22px;accent-color:var(--brand);cursor:pointer}
+.lcard .vid{position:absolute;top:8px;right:8px;background:rgba(0,0,0,.65);color:#fff;font-size:11px;font-weight:800;border-radius:99px;padding:2px 8px}
+.selbar{position:sticky;bottom:12px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:12px 16px;border-radius:16px;background:var(--ink);color:var(--bg);z-index:5}
+.selbar select{width:auto;background:var(--card);color:var(--ink)}
+.selbar .btn{background:var(--bg);color:var(--ink)} .selbar .btn.danger{background:var(--ai);color:#fff}
+.empty{text-align:center;padding:40px 12px;color:var(--mut)}
 [hidden]{display:none!important}
 details summary{cursor:pointer;font-weight:700}
 </style>
@@ -69,12 +99,20 @@ details summary{cursor:pointer;font-weight:700}
     <div class="eyebrow">Open source · runs on your own machine</div>
     <h1>Provenance Lab</h1>
     <p class="mut" style="margin:.5em 0 0;max-width:760px">Drop a photo or video. The Lab checks what the file says about itself, measures the pixels, and shows every piece of evidence instead of one confident number.</p>
+    <div class="tabs" id="tabs" hidden><button class="tab on" id="tabCheck">Check a file</button><button class="tab" id="tabLib">Library <span id="libCount"></span></button></div>
   </header>
+
+  <div id="checkView">
 
   <section id="dropSec">
     <div class="drop" id="drop" role="button" tabindex="0" aria-label="Choose or drop a photo or video">
       <p style="margin:0"><b>Drop a photo or video here</b><br><span class="mut">or click to choose · JPG, PNG, WebP, MP4, MOV, WebM · you can also paste an image</span></p>
       <input id="file" type="file" accept="image/*,video/*" hidden>
+    </div>
+    <div class="opts" id="saveOpts" hidden>
+      <label><input type="checkbox" id="optSave" checked> Save to my library</label>
+      <label>Saved photo size <select id="optSize"><option value="800">Small (800 px)</option><option value="1600">Medium (1600 px)</option><option value="0">Original</option></select></label>
+      <label title="Videos can be big. By default only a preview picture and the report are kept."><input type="checkbox" id="optVideo"> Keep video file too</label>
     </div>
   </section>
 
@@ -89,6 +127,28 @@ details summary{cursor:pointer;font-weight:700}
     <div class="hero" id="hero" hidden>
       <div class="preview" id="preview"></div>
       <div class="card verdictcard" id="vcard"></div>
+    </div>
+
+    <div class="card" id="itemCard" hidden>
+      <h2>In your library</h2>
+      <div class="small mut" id="itInfo" style="margin-top:4px"></div>
+      <div class="row">
+        <label>Name<input type="text" id="itName" maxlength="200"></label>
+        <label>Folder<select id="itFolder"></select></label>
+      </div>
+      <div class="row"><label>Note (searchable)<textarea id="itNote" rows="2" maxlength="2000" placeholder="Where it came from, who sent it, what you found..."></textarea></label></div>
+      <div class="row">
+        <label style="flex:1 1 200px">New folder<input type="text" id="itNewFolder" maxlength="60" placeholder="Name, then Create"></label>
+        <button class="btn alt" id="itNewFolderGo" style="flex:0 0 auto">Create and move here</button>
+      </div>
+      <div class="row" style="align-items:center">
+        <button class="btn" id="itSave">Save changes</button>
+        <a class="btn alt" id="itDownload" hidden>Download saved copy</a>
+        <select id="itShrink" style="width:auto;flex:0 1 auto"><option value="side:800">Shrink photo to 800 px</option><option value="side:400">Shrink photo to 400 px</option><option value="smallpanels">Make forensic panels smaller</option><option value="panels">Remove forensic panels</option><option value="copy">Remove saved photo or video</option></select>
+        <button class="btn alt" id="itShrinkGo">Free space</button>
+        <button class="btn danger" id="itDelete" style="margin-left:auto">Delete</button>
+      </div>
+      <div class="small" id="itMsg" style="margin-top:10px" role="status"></div>
     </div>
 
     <div class="card">
@@ -108,13 +168,46 @@ details summary{cursor:pointer;font-weight:700}
     <div class="card" id="evCard" hidden><h2>Everything it found</h2><div id="evs"></div></div>
     <div class="card" id="panelCard" hidden><h2>Forensic panels</h2><p class="mut small" style="margin:4px 0 14px">Click one to enlarge. These help you look. They don't decide anything alone.</p><div class="panels" id="panels"></div></div>
   </section>
+  </div>
+
+  <section id="libView" hidden class="wrap" style="padding:0;width:100%;max-width:none">
+    <div class="card" style="display:flex;flex-direction:column;gap:14px">
+      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;align-items:baseline"><h2>Library</h2><div class="small mut" id="libStats"></div></div>
+      <div class="toolbar">
+        <input type="search" id="lq" placeholder="Search name, note, folder..." aria-label="Search the library">
+        <select id="lcall" aria-label="Filter by verdict"><option value="">All verdicts</option><option value="ai">Leans or is AI</option><option value="real">Leans real</option><option value="unsure">Can't tell</option></select>
+        <select id="lkind" aria-label="Filter by type"><option value="">All types</option><option value="image">Photos</option><option value="video">Videos</option></select>
+        <select id="lsort" aria-label="Sort"><option value="new">Newest first</option><option value="old">Oldest first</option><option value="name">Name A to Z</option><option value="score">Most AI-looking</option><option value="size">Biggest on disk</option></select>
+      </div>
+      <div class="fchips" id="folderChips"></div>
+      <div class="row" style="margin-top:0">
+        <label style="flex:1 1 200px">New folder<input type="text" id="lNewFolder" maxlength="60" placeholder="Folder name"></label>
+        <button class="btn alt" id="lNewFolderGo" style="flex:0 0 auto">Create folder</button>
+      </div>
+      <div class="row" id="folderTools" hidden style="margin-top:0">
+        <label style="flex:1 1 200px">Rename this folder<input type="text" id="fRename" maxlength="60"></label>
+        <button class="btn alt" id="fRenameGo" style="flex:0 0 auto">Rename</button>
+        <button class="btn alt" id="fDelete" style="flex:0 0 auto">Delete folder (items stay)</button>
+      </div>
+      <div class="small" id="libMsg" role="status"></div>
+    </div>
+    <div class="lgrid" id="lgrid"></div>
+    <div style="text-align:center"><button class="btn alt" id="lmore" hidden>Show more</button></div>
+    <div class="selbar" id="selbar" hidden>
+      <b id="selN"></b>
+      <select id="bulkFolder" aria-label="Move to folder"></select>
+      <button class="btn" id="bulkMove">Move</button>
+      <button class="btn danger" id="bulkDelete">Delete</button>
+      <button class="btn" id="selClear">Clear</button>
+    </div>
+  </section>
 
   <footer class="small mut">
     <details><summary>How far can you trust this?</summary>
       <p><b>Strong evidence</b> only comes from the file itself saying an AI tool made it. Social apps strip that data.
       <b>Pixel measurements are weak hints</b>; modern AI images often pass them. <b>Trained detectors</b> help but age fast and disagree; every vote is shown.
       "Can't tell" is a normal, honest answer. The Lab can't read invisible watermarks (like SynthID) and can't prove a file is real.</p></details>
-    <p>Files are analysed in memory and deleted right after. Nothing is stored. For learning and for a second opinion, not for proof.</p>
+    <p id="privacyNote">Files are analysed in memory and deleted right after. Nothing is stored. For learning and for a second opinion, not for proof.</p>
   </footer>
 </main>
 <div id="lb" role="dialog" aria-label="Enlarged panel"><img alt=""></div>
@@ -124,11 +217,11 @@ details summary{cursor:pointer;font-weight:700}
 'use strict';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-let panelsAll=[], sigAll=[], previewURL=null, run=0, curFile=null, extraTimer=null;
+let panelsAll=[], sigAll=[], previewURL=null, run=0, curFile=null, extraTimer=null, curItem=null, libOn=false;
 
 function reset(){
   run++;panelsAll=[];sigAll=[];
-  ['hero','votesCard','evCard','panelCard','extraCard'].forEach(i=>$('#'+i).hidden=true);stopExtra();$('#extraBody').innerHTML='';
+  ['hero','votesCard','evCard','panelCard','extraCard'].forEach(i=>$('#'+i).hidden=true);stopExtra();$('#extraBody').innerHTML='';curFile=null;curItem=null;$('#itemCard').hidden=true;$('#itMsg').textContent='';
   $('#stages').innerHTML='';$('#votes').innerHTML='';$('#evs').innerHTML='';$('#panels').innerHTML='';$('#vcard').innerHTML='';
   if(previewURL){URL.revokeObjectURL(previewURL);previewURL=null}
 }
@@ -153,9 +246,11 @@ async function pollExtra(id,my){
   if(my===run)$('#extraBtn').disabled=false;
 }
 async function startExtra(){
-  if(!curFile)return;const my=run;
+  const my=run;let f=curFile;
+  if(!f&&curItem&&curItem.has_copy){try{const b=await (await fetch('/api/library/items/'+curItem.id+'/copy')).blob();f=new File([b],curItem.name,{type:b.type})}catch(e){}}
+  if(!f){$('#extraBody').innerHTML='<div class="notice">There is no copy of this file to look at. Drop the original file again.</div>';return}
   $('#extraBtn').disabled=true;$('#extraBody').innerHTML='<div class="small mut">Sending the file to the model…</div>';
-  try{const fd=new FormData();fd.append('file',curFile);
+  try{const fd=new FormData();fd.append('file',f);fd.append('item',curItem?curItem.id:'');
     const r=await fetch('/api/extra',{method:'POST',body:fd});const j=await r.json().catch(()=>({}));
     if(!r.ok)throw new Error(j.detail||'Could not start the extra check.');
     pollExtra(j.id,my);
@@ -164,7 +259,9 @@ async function startExtra(){
 async function initExtra(my){
   $('#extraCard').hidden=false;$('#extraBtn').disabled=true;$('#extraMsg').textContent='Checking for a local model…';
   try{const j=await (await fetch('/api/extra-info')).json();if(my!==run)return;
-    if(j.available){$('#extraBtn').disabled=false;$('#extraMsg').textContent='Will use '+j.model+', on this machine only.'}
+    const canSend=!!curFile||!!(curItem&&curItem.has_copy)||!libOn;
+    if(j.available&&!canSend&&!curFile){$('#extraMsg').textContent='The saved copy was removed, so this can not run. Drop the original file again to use it.'}
+    else if(j.available){$('#extraBtn').disabled=false;$('#extraMsg').textContent='Will use '+j.model+', on this machine only.'}
     else $('#extraMsg').textContent=j.message;
   }catch(e){if(my===run)$('#extraMsg').textContent='Could not check for a local model.'}
 }
@@ -222,7 +319,9 @@ function handle(ev,file,my){
     const r=$('#st-'+ev.id);if(r){r.className='stage done';r.querySelector('.res').textContent=ev.summary;r.querySelector('.res').classList.remove('mut');
       const b=ev.id==='verdict'?['','Done']:badge(ev);const p=r.querySelector('[data-pill]');p.className='pill '+b[0];p.textContent=b[1]}
     addEvidence(ev.signals||[]);addVotes(ev.votes||[]);addPanels(ev.panels||[]);return}
-  if(ev.type==='verdict'){showVerdict(ev,ev.verdict);$('#fmeta').textContent+=' · '+ev.dims;curFile=file;initExtra(my)}
+  if(ev.type==='verdict'){showVerdict(ev,ev.verdict);$('#fmeta').textContent+=' · '+ev.dims;if(file)curFile=file;initExtra(my);return}
+  if(ev.type==='saved'){curItem=ev.item;showItemCard('Saved to your library.');refreshStats();return}
+  if(ev.type==='save_error'){$('#itemCard').hidden=false;$('#itMsg').textContent=ev.message}
 }
 async function analyse(file){
   reset();const my=run;
@@ -235,6 +334,7 @@ async function analyse(file){
   $('#hero').hidden=false;$('#vcard').innerHTML='<div class="eyebrow">Overall verdict</div><div class="vlabel" style="color:var(--mut)">Working…</div>';
   try{
     const fd=new FormData();fd.append('file',file);
+    if(libOn){fd.append('save',$('#optSave').checked?'1':'0');fd.append('size',$('#optSize').value);fd.append('keep_video',$('#optVideo').checked?'1':'0')}
     const res=await fetch('/api/analyze',{method:'POST',body:fd});
     if(!res.ok){let m='Upload failed.';try{m=(await res.json()).detail||m}catch(e){}throw new Error(m)}
     const rd=res.body.getReader(),dec=new TextDecoder();let buf='';
@@ -254,6 +354,120 @@ $('#extraBtn').addEventListener('click',startExtra);
 $('#again').addEventListener('click',()=>{reset();$('#work').hidden=true;$('#dropSec').hidden=false;fin.value=''});
 $('#lb').addEventListener('click',()=>$('#lb').classList.remove('on'));
 document.addEventListener('keydown',e=>{if(e.key==='Escape')$('#lb').classList.remove('on')});
+
+/* ---------------- library ---------------- */
+const LS={q:'',call:'',kind:'',folder:'all',sort:'new',sel:new Set(),folders:[],items:[],total:0,stats:{count:0,bytes:0,unsorted:0},timer:null};
+const mb=n=>n>=1048576?(n/1048576).toFixed(1)+' MB':Math.max(1,Math.round(n/1024))+' KB';
+const when=t=>new Date(t*1000).toLocaleString([],{dateStyle:'medium',timeStyle:'short'});
+function pref(k,v){try{if(v===undefined)return localStorage.getItem('plab_'+k);localStorage.setItem('plab_'+k,v)}catch(e){return null}}
+async function api(url,opt){const r=await fetch(url,opt);let j=null;try{j=await r.json()}catch(e){}if(!r.ok)throw new Error((j&&j.detail)||'Something went wrong.');return j}
+const jb=(m,b)=>({method:m,headers:{'Content-Type':'application/json'},body:JSON.stringify(b)});
+function twoStep(btn,label,action){let armed=false,t=null;const orig=btn.textContent;
+  btn.addEventListener('click',()=>{if(!armed){armed=true;btn.textContent=label;t=setTimeout(()=>{armed=false;btn.textContent=orig},4500);return}
+    clearTimeout(t);armed=false;btn.textContent=orig;action()})}
+function showView(v){$('#checkView').hidden=v!=='check';$('#libView').hidden=v!=='lib';
+  $('#tabCheck').classList.toggle('on',v==='check');$('#tabLib').classList.toggle('on',v==='lib');
+  if(v==='lib')loadLib()}
+function setStats(j){if(!j)return;LS.stats={count:j.count,bytes:j.bytes,unsorted:j.unsorted,path:j.path};if(j.folders)LS.folders=j.folders;
+  $('#libCount').textContent='('+j.count+')';$('#libStats').textContent=j.count+' item'+(j.count===1?'':'s')+' · '+mb(j.bytes)+' on disk · stored in '+(j.path||'')}
+async function refreshStats(){try{setStats(await api('/api/library?limit=1'))}catch(e){}}
+function folderOptions(sel,withUnsorted,current){
+  let h=withUnsorted?'<option value="">Unsorted</option>':'';
+  LS.folders.forEach(f=>h+='<option value="'+f.id+'"'+(String(f.id)===String(current)?' selected':'')+'>'+esc(f.name)+'</option>');
+  sel.innerHTML=h}
+function showItemCard(msg){
+  const it=curItem;if(!it)return;
+  $('#itemCard').hidden=false;
+  $('#itName').value=it.name;$('#itNote').value=it.note||'';
+  folderOptions($('#itFolder'),true,it.folder_id==null?'':it.folder_id);
+  $('#itInfo').textContent='Saved '+when(it.saved)+' · '+mb(it.disk_bytes)+' on disk'+(it.has_copy?'':' · no saved copy')+(it.has_panels?' · panels are compressed copies':' · no panels');
+  const d=$('#itDownload');d.hidden=!it.has_copy;if(it.has_copy){d.href='/api/library/items/'+it.id+'/copy?download=1'}
+  $('#itMsg').textContent=msg||'';
+}
+async function loadLib(more){
+  if(!more)LS.offset=0;
+  const q=new URLSearchParams({q:LS.q,call:LS.call,kind:LS.kind,folder:LS.folder,sort:LS.sort,limit:60,offset:LS.offset||0});
+  try{const j=await api('/api/library?'+q);
+    LS.items=more?LS.items.concat(j.items):j.items;LS.total=j.total;setStats(j);renderLib()}
+  catch(e){$('#libMsg').textContent=e.message}
+}
+function pillFor(it){const c=it.call==='ai'?'ai':it.call==='real'?'real':'';return '<span class="pill '+c+'" style="font-size:12px;padding:3px 9px;white-space:normal">'+esc(it.label)+'</span>'}
+function renderLib(){
+  let h='<button class="fchip'+(LS.folder==='all'?' on':'')+'" data-f="all">All ('+LS.stats.count+')</button><button class="fchip'+(LS.folder==='none'?' on':'')+'" data-f="none">Unsorted ('+LS.stats.unsorted+')</button>';
+  LS.folders.forEach(f=>h+='<button class="fchip'+(String(f.id)===LS.folder?' on':'')+'" data-f="'+f.id+'">'+esc(f.name)+' ('+f.n+')</button>');
+  $('#folderChips').innerHTML=h;
+  const cur=LS.folders.find(f=>String(f.id)===LS.folder);$('#folderTools').hidden=!cur;if(cur)$('#fRename').value=cur.name;
+  folderOptions($('#bulkFolder'),true,'');
+  if(!LS.items.length){$('#lgrid').innerHTML='<div class="empty" style="grid-column:1/-1">'+(LS.stats.count?'Nothing matches that search.':'Nothing saved yet. Check a file and it will show up here.')+'</div>'}
+  else $('#lgrid').innerHTML=LS.items.map(it=>
+    '<div class="lcard'+(LS.sel.has(it.id)?' sel':'')+'" data-id="'+it.id+'"><input type="checkbox" class="lsel" aria-label="Select '+esc(it.name)+'"'+(LS.sel.has(it.id)?' checked':'')+'>'
+    +(it.kind==='video'?'<span class="vid">VIDEO</span>':'')+'<img loading="lazy" alt="" src="/api/library/items/'+it.id+'/thumb"><div class="lb"><div class="nm" title="'+esc(it.name)+'">'+esc(it.name)+'</div>'+pillFor(it)
+    +'<div class="small mut">'+esc(when(it.saved))+' · '+mb(it.disk_bytes)+'</div>'
+    +(it.folder?'<div class="small mut">Folder: '+esc(it.folder)+'</div>':'')+(it.note?'<div class="small mut" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="'+esc(it.note)+'">'+esc(it.note)+'</div>':'')+'</div></div>').join('');
+  $('#lmore').hidden=LS.items.length>=LS.total;
+  $('#selbar').hidden=!LS.sel.size;$('#selN').textContent=LS.sel.size+' selected';
+}
+async function openItem(id){
+  showView('check');reset();const my=run;
+  $('#dropSec').hidden=true;$('#work').hidden=false;$('#hero').hidden=false;
+  $('#vcard').innerHTML='<div class="eyebrow">Overall verdict</div><div class="vlabel" style="color:var(--mut)">Opening…</div>';
+  try{const rep=await api('/api/library/items/'+id);if(my!==run)return;
+    const it=rep.item;curItem=it;
+    $('#fname').textContent=it.name;$('#fmeta').textContent='';$('#fstat').textContent='From your library';
+    $('#ext').textContent=(it.name.split('.').pop()||'FILE').slice(0,4).toUpperCase();
+    const src='/api/library/items/'+it.id+(it.has_copy?'/copy':'/thumb');
+    $('#preview').innerHTML=(it.kind==='video'&&it.has_copy)?'<video controls muted playsinline src="'+src+'"></video>':'<img alt="Saved copy" src="'+src+'">';
+    rep.events.forEach(ev=>handle(ev,null,my));
+    $('#fstat').textContent='From your library';
+    showItemCard('');
+    if(rep.extra){$('#extraCard').hidden=false;renderExtra({state:'done',model:rep.extra.model,notes:rep.extra.notes,tally:rep.extra.tally,failed:rep.extra.failed,seconds:rep.extra.seconds})}
+  }catch(e){if(my===run)$('#vcard').innerHTML='<div class="notice">'+esc(e.message)+'</div>'}
+}
+function initLibrary(cfg){
+  libOn=!!cfg.enabled;if(!libOn)return;
+  $('#tabs').hidden=false;$('#saveOpts').hidden=false;setStats(cfg);
+  $('#privacyNote').textContent='This private edition keeps a smaller copy and the report of each check on this machine (your Library) until you delete them. Untick "Save to my library" before you drop a file to keep nothing. For learning and for a second opinion, not for proof.';
+  const sizes=[...$('#optSize').options].map(o=>o.value);const ds=String(cfg.default_size);
+  if(!sizes.includes(ds)){$('#optSize').insertAdjacentHTML('afterbegin','<option value="'+esc(ds)+'">'+esc(ds)+' px</option>')}
+  $('#optSize').value=pref('size')!==null&&sizes.concat([ds]).includes(pref('size'))?pref('size'):ds;
+  $('#optSave').checked=pref('save')!=='0';$('#optVideo').checked=pref('video')==='1';
+  $('#optSave').addEventListener('change',()=>pref('save',$('#optSave').checked?'1':'0'));
+  $('#optSize').addEventListener('change',()=>pref('size',$('#optSize').value));
+  $('#optVideo').addEventListener('change',()=>pref('video',$('#optVideo').checked?'1':'0'));
+  $('#tabCheck').addEventListener('click',()=>showView('check'));
+  $('#tabLib').addEventListener('click',()=>showView('lib'));
+  $('#lq').addEventListener('input',e=>{clearTimeout(LS.timer);LS.timer=setTimeout(()=>{LS.q=e.target.value.trim();loadLib()},250)});
+  [['lcall','call'],['lkind','kind'],['lsort','sort']].forEach(([id,k])=>$('#'+id).addEventListener('change',e=>{LS[k]=e.target.value;loadLib()}));
+  $('#folderChips').addEventListener('click',e=>{const b=e.target.closest('[data-f]');if(!b)return;LS.folder=b.dataset.f;loadLib()});
+  $('#lmore').addEventListener('click',()=>{LS.offset=LS.items.length;loadLib(true)});
+  $('#lgrid').addEventListener('click',e=>{
+    const c=e.target.closest('.lcard');if(!c)return;const id=c.dataset.id;
+    if(e.target.classList.contains('lsel')){e.target.checked?LS.sel.add(id):LS.sel.delete(id);c.classList.toggle('sel',e.target.checked);$('#selbar').hidden=!LS.sel.size;$('#selN').textContent=LS.sel.size+' selected';return}
+    openItem(id)});
+  $('#selClear').addEventListener('click',()=>{LS.sel.clear();renderLib()});
+  $('#bulkMove').addEventListener('click',async()=>{try{const v=$('#bulkFolder').value;
+    await api('/api/library/bulk',jb('POST',{ids:[...LS.sel],action:'move',folder_id:v===''?null:+v}));LS.sel.clear();await loadLib();$('#libMsg').textContent='Moved.'}catch(e){$('#libMsg').textContent=e.message}});
+  twoStep($('#bulkDelete'),'Click again to delete',async()=>{try{
+    const r=await api('/api/library/bulk',jb('POST',{ids:[...LS.sel],action:'delete'}));LS.sel.clear();await loadLib();$('#libMsg').textContent='Deleted '+r.changed+'.'}catch(e){$('#libMsg').textContent=e.message}});
+  $('#lNewFolderGo').addEventListener('click',async()=>{try{const f=await api('/api/library/folders',jb('POST',{name:$('#lNewFolder').value}));$('#lNewFolder').value='';LS.folder=String(f.id);await loadLib();$('#libMsg').textContent='Folder created.'}catch(e){$('#libMsg').textContent=e.message}});
+  $('#fRenameGo').addEventListener('click',async()=>{try{await api('/api/library/folders/'+LS.folder,jb('PATCH',{name:$('#fRename').value}));await loadLib();$('#libMsg').textContent='Renamed.'}catch(e){$('#libMsg').textContent=e.message}});
+  twoStep($('#fDelete'),'Click again to delete folder',async()=>{try{const r=await api('/api/library/folders/'+LS.folder,{method:'DELETE'});LS.folder='all';await loadLib();$('#libMsg').textContent='Folder deleted. '+r.moved_to_unsorted+' item(s) moved to Unsorted.'}catch(e){$('#libMsg').textContent=e.message}});
+  // item card
+  const msg=t=>$('#itMsg').textContent=t;
+  $('#itSave').addEventListener('click',async()=>{if(!curItem)return;try{const v=$('#itFolder').value;
+    curItem=await api('/api/library/items/'+curItem.id,jb('PATCH',{name:$('#itName').value,note:$('#itNote').value,set_folder:true,folder_id:v===''?null:+v}));
+    $('#fname').textContent=curItem.name;await refreshStats();showItemCard('Saved.')}catch(e){msg(e.message)}});
+  $('#itNewFolderGo').addEventListener('click',async()=>{if(!curItem)return;try{
+    const f=await api('/api/library/folders',jb('POST',{name:$('#itNewFolder').value}));$('#itNewFolder').value='';
+    curItem=await api('/api/library/items/'+curItem.id,jb('PATCH',{name:$('#itName').value,note:$('#itNote').value,set_folder:true,folder_id:f.id}));$('#fname').textContent=curItem.name;await refreshStats();showItemCard('Moved to the new folder "'+f.name+'".')}catch(e){msg(e.message)}});
+  $('#itShrinkGo').addEventListener('click',async()=>{if(!curItem)return;const v=$('#itShrink').value;
+    const body=v.startsWith('side:')?{side:+v.slice(5)}:v==='panels'?{drop_panels:true}:v==='smallpanels'?{small_panels:true}:{drop_copy:true};
+    try{const before=curItem.disk_bytes;curItem=await api('/api/library/items/'+curItem.id+'/shrink',jb('POST',body));await refreshStats();
+      showItemCard('Freed '+mb(Math.max(0,before-curItem.disk_bytes))+'. The verdict and evidence are kept.')}catch(e){msg(e.message)}});
+  twoStep($('#itDelete'),'Click again to delete',async()=>{if(!curItem)return;try{
+    await api('/api/library/items/'+curItem.id,{method:'DELETE'});reset();$('#work').hidden=true;$('#dropSec').hidden=false;await refreshStats();showView('lib')}catch(e){msg(e.message)}});
+}
+fetch('/api/library/config').then(r=>r.json()).then(initLibrary).catch(()=>{});
 })();
 </script>
 </body>

@@ -9,12 +9,14 @@ import time
 import uuid
 from pathlib import Path
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import __version__, extra, media, pipeline, settings
+from pydantic import BaseModel
+
+from . import __version__, extra, library, media, pipeline, settings
 from .stages import detectors
 
 MAX_IMAGE = settings.max_image_mb() << 20
@@ -55,13 +57,26 @@ async def _save_upload(file: UploadFile) -> str:
 
 
 @app.post("/api/analyze")
-async def analyze(file: UploadFile = File(...)):
+async def analyze(file: UploadFile = File(...), save: str = Form("1"), size: int = Form(None), keep_video: str = Form("0")):
+    name = os.path.basename((file.filename or "untitled").replace("\\", "/"))
     path = await _save_upload(file)
+    do_save = library.enabled() and save == "1"
 
     def stream():
+        kept, failed = [], False
         try:
             for ev in pipeline.run(path):
+                if ev["type"] == "error":
+                    failed = True
+                if do_save and ev["type"] in ("plan", "stage_done", "verdict"):
+                    kept.append(ev)
                 yield json.dumps(ev) + "\n"
+            if do_save and not failed and any(e["type"] == "verdict" for e in kept):
+                try:
+                    item = library.add_item(path, name, kept, size, keep_video == "1")
+                    yield json.dumps({"type": "saved", "item": item}) + "\n"
+                except Exception as e:  # saving must never break a finished check
+                    yield json.dumps({"type": "save_error", "message": f"Could not save to the library: {type(e).__name__}: {e}"}) + "\n"
         finally:
             try:
                 os.unlink(path)
@@ -88,6 +103,12 @@ def _extra_worker(job_id: str, path: str):
                     job["step"] = ev["index"]
                 elif ev["type"] == "done":
                     job.update(state="done", tally=ev["tally"], failed=ev["failed"])
+                    if job.get("item"):
+                        try:
+                            library.save_extra(job["item"], {"model": job.get("model"), "notes": job["notes"], "tally": ev["tally"],
+                                                             "failed": ev["failed"], "seconds": int(time.time() - job["started"])})
+                        except Exception:
+                            pass  # the item may have been deleted while the check ran
                 elif ev["type"] == "error":
                     job.update(state="error", message=ev["message"])
         with JOBS_LOCK:
@@ -110,7 +131,7 @@ async def extra_info():
 
 
 @app.post("/api/extra")
-async def extra_start(file: UploadFile = File(...)):
+async def extra_start(file: UploadFile = File(...), item: str = Form("")):
     status = await run_in_threadpool(extra.info)
     if not status["available"]:
         raise HTTPException(503, status["message"])
@@ -120,7 +141,7 @@ async def extra_start(file: UploadFile = File(...)):
         if any(j["state"] == "running" for j in JOBS.values()):
             raise HTTPException(409, "An extra check is already running. Wait for it to finish.")
         job_id = uuid.uuid4().hex[:12]
-        JOBS[job_id] = {"state": "running", "notes": [], "step": 0, "total": 0, "model": status["model"], "started": time.time()}
+        JOBS[job_id] = {"state": "running", "notes": [], "step": 0, "total": 0, "model": status["model"], "started": time.time(), "item": item or None}
     try:
         path = await _save_upload(file)
     except BaseException:
@@ -137,7 +158,131 @@ def extra_status(job_id: str):
         job = JOBS.get(job_id)
         if not job:
             raise HTTPException(404, "Unknown extra check.")
-        return {**{k: v for k, v in job.items() if k != "finished"}, "seconds": int(time.time() - job["started"]), "disclaimer": extra.DISCLAIMER}
+        return {**{k: v for k, v in job.items() if k not in ("finished", "item")}, "seconds": int(time.time() - job["started"]), "disclaimer": extra.DISCLAIMER}
+
+
+# ---- Library: keep, search, sort into folders, shrink, delete ----
+class ItemPatch(BaseModel):
+    name: str | None = None
+    note: str | None = None
+    folder_id: int | None = None
+    set_folder: bool = False     # true = apply folder_id (null means "Unsorted")
+
+
+class Shrink(BaseModel):
+    side: int | None = None
+    drop_copy: bool = False
+    drop_panels: bool = False
+    small_panels: bool = False
+
+
+class Bulk(BaseModel):
+    ids: list[str]
+    action: str                  # "delete" or "move"
+    folder_id: int | None = None
+
+
+class FolderBody(BaseModel):
+    name: str
+
+
+def _lib_guard():
+    if not library.enabled():
+        raise HTTPException(404, "The library is turned off on this server.")
+
+
+def _lib(fn, *a, **k):
+    """Run a library call and turn its plain errors into clean HTTP answers."""
+    _lib_guard()
+    try:
+        return fn(*a, **k)
+    except KeyError as e:
+        raise HTTPException(404, str(e.args[0]) if e.args else "Not found.")
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.get("/api/library/config")
+def lib_config():
+    if not library.enabled():
+        return {"enabled": False}
+    return {"enabled": True, "default_size": library.default_size(), **library.stats()}
+
+
+@app.get("/api/library")
+def lib_list(q: str = "", call: str = "", kind: str = "", folder: str = "all", sort: str = "new", limit: int = 60, offset: int = 0):
+    if folder not in ("all", "none", "") and not folder.isdigit():
+        raise HTTPException(400, "Bad folder.")
+    out = _lib(library.list_items, q, call, kind, folder, sort, limit, offset)
+    return {**out, "folders": library.list_folders(), **library.stats()}
+
+
+@app.get("/api/library/items/{item_id}")
+def lib_item(item_id: str):
+    return _lib(library.load_report, item_id)
+
+
+@app.get("/api/library/items/{item_id}/thumb")
+def lib_thumb(item_id: str):
+    p, mt = _lib(library.file_path, item_id, "thumb")
+    return FileResponse(p, media_type=mt, headers={"Cache-Control": "private, max-age=3600"})
+
+
+@app.get("/api/library/items/{item_id}/panel/{n}")
+def lib_panel(item_id: str, n: int):
+    p, mt = _lib(library.file_path, item_id, "panel", n)
+    return FileResponse(p, media_type=mt, headers={"Cache-Control": "private, max-age=3600"})
+
+
+@app.get("/api/library/items/{item_id}/copy")
+def lib_copy(item_id: str, download: int = 0):
+    p, mt = _lib(library.file_path, item_id, "copy")
+    item = library.get_item(item_id)
+    name = os.path.splitext(item["name"])[0] + p.suffix
+    return FileResponse(p, media_type=mt, filename=name if download else None, headers={"Cache-Control": "private, no-cache"})
+
+
+@app.patch("/api/library/items/{item_id}")
+def lib_patch(item_id: str, body: ItemPatch):
+    return _lib(library.update_item, item_id, body.name, body.note, body.folder_id if body.set_folder else "keep")
+
+
+@app.post("/api/library/items/{item_id}/shrink")
+def lib_shrink(item_id: str, body: Shrink):
+    return _lib(library.shrink, item_id, body.side, body.drop_copy, body.drop_panels, body.small_panels)
+
+
+@app.delete("/api/library/items/{item_id}")
+def lib_delete(item_id: str):
+    _lib_guard()
+    return {"deleted": library.delete_items([item_id])}
+
+
+@app.post("/api/library/bulk")
+def lib_bulk(body: Bulk):
+    if len(body.ids) > 500:
+        raise HTTPException(400, "Too many items at once.")
+    if body.action == "delete":
+        _lib_guard()
+        return {"changed": library.delete_items(body.ids)}
+    if body.action == "move":
+        return {"changed": _lib(library.move_items, body.ids, body.folder_id)}
+    raise HTTPException(400, "Unknown action.")
+
+
+@app.post("/api/library/folders")
+def lib_folder_new(body: FolderBody):
+    return _lib(library.create_folder, body.name)
+
+
+@app.patch("/api/library/folders/{folder_id}")
+def lib_folder_rename(folder_id: int, body: FolderBody):
+    return _lib(library.rename_folder, folder_id, body.name)
+
+
+@app.delete("/api/library/folders/{folder_id}")
+def lib_folder_delete(folder_id: int):
+    return {"moved_to_unsorted": _lib(library.delete_folder, folder_id)}
 
 
 @app.get("/")
