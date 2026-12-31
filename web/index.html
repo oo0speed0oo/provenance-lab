@@ -98,6 +98,13 @@ details summary{cursor:pointer;font-weight:700}
     </div>
 
     <div class="card" id="votesCard" hidden><h2>Detector votes</h2><p class="mut small" style="margin:4px 0 8px">Each model scores the file on its own. Bars show how strongly it leans AI.</p><div id="votes"></div></div>
+    <div class="card" id="extraCard" hidden>
+      <h2>Extra check <span class="mut small" style="font-weight:500">(slow, optional)</span></h2>
+      <p class="mut small" style="margin:4px 0 12px">A vision model running on this machine looks at the file slowly, piece by piece, and says what looks odd. It can take several minutes.</p>
+      <div class="notice" style="margin-bottom:12px"><b>Weak opinion, not evidence.</b> A chat model can't see the hidden patterns real detectors use, and it can sound sure while being wrong. It never changes the verdict above.</div>
+      <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center"><button class="btn" id="extraBtn">Add extra check</button><span class="small mut" id="extraMsg"></span></div>
+      <div id="extraBody" style="margin-top:14px"></div>
+    </div>
     <div class="card" id="evCard" hidden><h2>Everything it found</h2><div id="evs"></div></div>
     <div class="card" id="panelCard" hidden><h2>Forensic panels</h2><p class="mut small" style="margin:4px 0 14px">Click one to enlarge. These help you look. They don't decide anything alone.</p><div class="panels" id="panels"></div></div>
   </section>
@@ -117,13 +124,49 @@ details summary{cursor:pointer;font-weight:700}
 'use strict';
 const $=s=>document.querySelector(s);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-let panelsAll=[], sigAll=[], previewURL=null, run=0;
+let panelsAll=[], sigAll=[], previewURL=null, run=0, curFile=null, extraTimer=null;
 
 function reset(){
   run++;panelsAll=[];sigAll=[];
-  ['hero','votesCard','evCard','panelCard'].forEach(i=>$('#'+i).hidden=true);
+  ['hero','votesCard','evCard','panelCard','extraCard'].forEach(i=>$('#'+i).hidden=true);stopExtra();$('#extraBody').innerHTML='';
   $('#stages').innerHTML='';$('#votes').innerHTML='';$('#evs').innerHTML='';$('#panels').innerHTML='';$('#vcard').innerHTML='';
   if(previewURL){URL.revokeObjectURL(previewURL);previewURL=null}
+}
+function stopExtra(){if(extraTimer){clearTimeout(extraTimer);extraTimer=null}}
+const OPN={ai:'looks AI',real:'looks real',unsure:'unsure'};
+function fmtSec(n){return n>=60?Math.floor(n/60)+' min '+(n%60)+' s':n+' s'}
+function renderExtra(j){
+  let h='';
+  if(j.state==='running')h+='<div class="small" style="font-weight:600;margin-bottom:8px">'+(j.total?'Working with '+esc(j.model||'the model')+' · look '+(j.step||0)+' of '+j.total:'Preparing the file for '+esc(j.model||'the model'))+' · '+fmtSec(j.seconds||0)+'. You can keep this page open and come back.</div>';
+  (j.notes||[]).forEach(n=>{h+='<div class="ev '+(n.opinion==='ai'?'ai':n.opinion==='real'?'real':'')+'"><span class="tag">'+esc(OPN[n.opinion]||'unsure')+'</span><b>'+esc(n.label)+'</b><p style="white-space:pre-wrap">'+esc(n.text)+'</p></div>'});
+  if(j.state==='done'){const t=j.tally||{};h+='<div class="small" style="margin-top:10px"><b>Model leaning, look by look:</b> '+(t.ai||0)+' said AI, '+(t.real||0)+' said real, '+(t.unsure||0)+' unsure'+(j.failed?', '+j.failed+' failed':'')+'. Finished in '+fmtSec(j.seconds||0)+'.</div>'}
+  if(j.state==='error')h+='<div class="notice">'+esc(j.message||'The extra check failed.')+'</div>';
+  $('#extraBody').innerHTML=h;
+}
+async function pollExtra(id,my){
+  if(my!==run)return;
+  try{const r=await fetch('/api/extra/'+id);const j=await r.json();if(my!==run)return;
+    if(!r.ok)throw new Error(j.detail||'Lost track of the extra check.');
+    renderExtra(j);
+    if(j.state==='running'){extraTimer=setTimeout(()=>pollExtra(id,my),3000);return}
+  }catch(e){if(my===run)$('#extraBody').innerHTML='<div class="notice">'+esc(e.message||'Could not read progress.')+'</div>'}
+  if(my===run)$('#extraBtn').disabled=false;
+}
+async function startExtra(){
+  if(!curFile)return;const my=run;
+  $('#extraBtn').disabled=true;$('#extraBody').innerHTML='<div class="small mut">Sending the file to the model…</div>';
+  try{const fd=new FormData();fd.append('file',curFile);
+    const r=await fetch('/api/extra',{method:'POST',body:fd});const j=await r.json().catch(()=>({}));
+    if(!r.ok)throw new Error(j.detail||'Could not start the extra check.');
+    pollExtra(j.id,my);
+  }catch(e){if(my===run){$('#extraBody').innerHTML='<div class="notice">'+esc(e.message)+'</div>';$('#extraBtn').disabled=false}}
+}
+async function initExtra(my){
+  $('#extraCard').hidden=false;$('#extraBtn').disabled=true;$('#extraMsg').textContent='Checking for a local model…';
+  try{const j=await (await fetch('/api/extra-info')).json();if(my!==run)return;
+    if(j.available){$('#extraBtn').disabled=false;$('#extraMsg').textContent='Will use '+j.model+', on this machine only.'}
+    else $('#extraMsg').textContent=j.message;
+  }catch(e){if(my===run)$('#extraMsg').textContent='Could not check for a local model.'}
 }
 function pill(status,txt){return '<span class="pill '+(status||'')+'">'+esc(txt)+'</span>'}
 function stageRow(s,i){return '<div class="stage" id="st-'+s.id+'"><div class="num">'+(i+1)+'</div><div class="name"><b>'+esc(s.name)+'</b><span class="small mut">'+esc(s.tools)+'</span></div><div class="res mut">Waiting…</div><span class="pill" data-pill>Queued</span></div>'}
@@ -179,7 +222,7 @@ function handle(ev,file,my){
     const r=$('#st-'+ev.id);if(r){r.className='stage done';r.querySelector('.res').textContent=ev.summary;r.querySelector('.res').classList.remove('mut');
       const b=ev.id==='verdict'?['','Done']:badge(ev);const p=r.querySelector('[data-pill]');p.className='pill '+b[0];p.textContent=b[1]}
     addEvidence(ev.signals||[]);addVotes(ev.votes||[]);addPanels(ev.panels||[]);return}
-  if(ev.type==='verdict'){showVerdict(ev,ev.verdict);$('#fmeta').textContent+=' · '+ev.dims}
+  if(ev.type==='verdict'){showVerdict(ev,ev.verdict);$('#fmeta').textContent+=' · '+ev.dims;curFile=file;initExtra(my)}
 }
 async function analyse(file){
   reset();const my=run;
@@ -207,6 +250,7 @@ fin.addEventListener('change',()=>{if(fin.files[0])analyse(fin.files[0])});
 ['dragleave','drop'].forEach(t=>window.addEventListener(t,e=>{e.preventDefault();drop.classList.remove('over')}));
 window.addEventListener('drop',e=>{if(!$('#dropSec').hidden&&e.dataTransfer.files[0])analyse(e.dataTransfer.files[0])});
 window.addEventListener('paste',e=>{if($('#dropSec').hidden)return;const f=[...(e.clipboardData?e.clipboardData.files:[])][0];if(f)analyse(f)});
+$('#extraBtn').addEventListener('click',startExtra);
 $('#again').addEventListener('click',()=>{reset();$('#work').hidden=true;$('#dropSec').hidden=false;fin.value=''});
 $('#lb').addEventListener('click',()=>$('#lb').classList.remove('on'));
 document.addEventListener('keydown',e=>{if(e.key==='Escape')$('#lb').classList.remove('on')});

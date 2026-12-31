@@ -1,4 +1,4 @@
-"""Command line: `plab analyze FILE`, `plab serve`, `plab demo OUTDIR`."""
+"""Command line: `plab analyze FILE`, `plab serve`, `plab score FOLDER`, `plab extra FILE`, `plab batch`, `plab demo OUTDIR`."""
 from __future__ import annotations
 
 import argparse
@@ -74,6 +74,38 @@ def cmd_batch(a):
     return 0
 
 
+def cmd_score(a):
+    """Score the tool on files whose answer you already know: FOLDER/real and FOLDER/ai."""
+    from . import scoring
+
+    try:
+        summary = scoring.run_score(a.folder, a.out)
+    except ValueError as e:
+        print(e, file=sys.stderr)
+        return 1
+    print()
+    print(scoring.report(summary))
+    print("\nDetails for every file:", a.out)
+    return 0
+
+
+def cmd_extra(a):
+    """Slow extra check with a local vision model (Ollama). A weak opinion, never evidence."""
+    from . import extra
+
+    for ev in extra.run(a.file):
+        if ev["type"] == "error":
+            print("error:", ev["message"], file=sys.stderr)
+            return 2
+        if ev["type"] == "start":
+            print(f"Using {ev['model']} ({ev['total']} looks). This can take a while.\n")
+        if ev["type"] == "note":
+            print(f"[{ev['index']}/{ev['total']}] {ev['label']}  ->  {ev['opinion']}\n{ev['text']}\n")
+        if ev["type"] == "done":
+            print(extra.DISCLAIMER)
+    return 0
+
+
 def cmd_serve(a):
     import uvicorn
 
@@ -97,6 +129,8 @@ def main():
     s = sub.add_parser("analyze"); s.add_argument("file"); s.add_argument("-v", "--verbose", action="store_true"); s.add_argument("--json", action="store_true"); s.set_defaults(fn=cmd_analyze)
     s = sub.add_parser("serve"); s.add_argument("--host", default="127.0.0.1"); s.add_argument("--port", type=int, default=8000); s.set_defaults(fn=cmd_serve)
     s = sub.add_parser("batch"); s.add_argument("folder"); s.add_argument("--out", default="plab-results.csv"); s.set_defaults(fn=cmd_batch)
+    s = sub.add_parser("score"); s.add_argument("folder", help="folder containing 'real' and 'ai' subfolders"); s.add_argument("--out", default="plab-score.csv"); s.set_defaults(fn=cmd_score)
+    s = sub.add_parser("extra"); s.add_argument("file"); s.set_defaults(fn=cmd_extra)
     s = sub.add_parser("demo"); s.add_argument("outdir"); s.set_defaults(fn=cmd_demo)
     a = p.parse_args()
     if a.power:

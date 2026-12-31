@@ -104,3 +104,22 @@ See [CONTRIBUTING.md](CONTRIBUTING.md). Adding a detector or a stage is meant to
 ## License
 
 MIT for this project's code (see [LICENSE](LICENSE)). Models, datasets and tools you plug in keep their own licenses.
+
+
+## Score it on your own examples
+
+Make a folder with two subfolders, `real/` and `ai/`, and put files you already know the answer for in each. Then:
+
+```
+plab score FOLDER
+```
+
+You get `plab-score.csv` (one row per file) and a plain summary: how often it was right, wrong or said "can't tell", how many real files were wrongly called AI, and a ranking-quality number (AUC). Use 50 or more files per group. Run it again after changing settings or turning on detector models to see whether the change really helped.
+
+## Extra check (slow, optional, private edition)
+
+If [Ollama](https://ollama.com) with a vision model is running on the same machine, the page shows an **Add extra check** button. The model looks at the whole file and then at four close-ups (or several video frames) and lists anything that looks odd. It can take several minutes.
+
+This is a weak opinion, not evidence. It never changes the verdict. It also runs one check at a time and unloads the model afterwards so a shared graphics card is freed.
+
+Command line: `plab extra FILE`. Settings: `PLAB_OLLAMA_URL`, `PLAB_OLLAMA_MODEL`, `PLAB_EXTRA_FRAMES`, `PLAB_EXTRA_TIMEOUT`.
