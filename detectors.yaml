@@ -1,0 +1,32 @@
+# Detector plugins. NOTHING is enabled by default.
+#
+# Before enabling a model:
+#   1. Check that the model exists and read its license. Many research models are
+#      non-commercial. If you will host this on a public site, that matters.
+#   2. Fill in `license:` with what you verified (it is shown to users in the report).
+#   3. Set `enabled: true`, and install extras:  pip install ".[models]"
+#
+# kind: hf    = any Hugging Face image-classification model with AI/real style labels
+# kind: stub  = fixed answer, for tests/demos only
+#
+# The entries below are EXAMPLES. Model ids come from memory and were not verified when this
+# file was written; confirm they exist and what their labels are before relying on them.
+detectors:
+  - id: example-hf-1
+    name: "Example HF detector (set me up)"
+    kind: hf
+    model: "umm-maybe/AI-image-detector"
+    license: "UNVERIFIED - check model card"
+    weight: 1.0
+    enabled: false
+    # ai_labels: ["artificial"]   # set if auto label-matching guesses wrong
+    note: "General AI-art vs photo classifier. Weaker on newer generators."
+
+  - id: example-hf-2
+    name: "Example HF detector 2 (set me up)"
+    kind: hf
+    model: "Organika/sdxl-detector"
+    license: "UNVERIFIED - check model card"
+    weight: 1.0
+    enabled: false
+    note: "Trained mostly on SDXL-style images."

@@ -1,0 +1,108 @@
+"""Command line: `plab analyze FILE`, `plab serve`, `plab demo OUTDIR`."""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+
+
+def cmd_analyze(a):
+    from .pipeline import run
+
+    verdict = None
+    for ev in run(a.file):
+        if ev["type"] == "error":
+            print("error:", ev["message"], file=sys.stderr)
+            return 2
+        if ev["type"] == "stage_done":
+            print(f"[{ev['status']:>7}] {ev['id']:<13} {ev['summary']}")
+            if a.verbose:
+                for s in ev["signals"]:
+                    print(f"          {s['dir']:>4} {s['w']:+.1f}  {s['title']}: {s['text']}")
+                for v in ev["votes"]:
+                    print(f"          vote {v['name']}: {v['p_ai']:.2f} ({v['call']})")
+        if ev["type"] == "verdict":
+            verdict = ev["verdict"]
+    if verdict:
+        print(f"\nVERDICT: {verdict['label']}\n  {verdict['sub']}")
+        for n in verdict["notes"]:
+            print("  note:", n)
+        if a.json:
+            print(json.dumps(verdict, indent=2))
+    return 0
+
+
+VIDEO_EXT = {".mp4", ".mov", ".webm", ".mkv", ".avi", ".m4v"}
+IMAGE_EXT = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp"}
+
+
+def cmd_batch(a):
+    """Analyse every image/video in a folder and write a CSV: handy for sweeping a whole camera roll."""
+    import csv
+    import time
+
+    from .pipeline import run
+
+    root = os.path.abspath(a.folder)
+    files = sorted(os.path.join(d, f) for d, _, fs in os.walk(root) for f in fs if os.path.splitext(f)[1].lower() in IMAGE_EXT | VIDEO_EXT)
+    if not files:
+        print("no images or videos found in", root)
+        return 1
+    cols = ["file", "kind", "call", "level", "label", "score", "ai_votes", "real_votes", "strong_provenance", "seconds", "error"]
+    with open(a.out, "w", newline="") as fh:
+        w = csv.DictWriter(fh, fieldnames=cols)
+        w.writeheader()
+        for i, path in enumerate(files, 1):
+            t = time.time()
+            row = {"file": os.path.relpath(path, root)}
+            try:
+                for ev in run(path):
+                    if ev["type"] == "error":
+                        row["error"] = ev["message"]
+                    elif ev["type"] == "verdict":
+                        v = ev["verdict"]
+                        row.update(kind=ev["file"]["kind"], call=v["call"], level=v["level"], label=v["label"], score=v["score"],
+                                   ai_votes=v["ai_votes"], real_votes=v["real_votes"], strong_provenance=v["strong"])
+            except Exception as e:  # keep sweeping even if one file is broken
+                row["error"] = f"{type(e).__name__}: {e}"
+            row["seconds"] = round(time.time() - t, 1)
+            w.writerow(row)
+            fh.flush()
+            print(f"[{i}/{len(files)}] {row['file']}: {row.get('label') or row.get('error')}")
+    print("wrote", a.out)
+    return 0
+
+
+def cmd_serve(a):
+    import uvicorn
+
+    uvicorn.run("plab.server:app", host=a.host, port=a.port)
+
+
+def cmd_demo(a):
+    from . import samples
+
+    os.makedirs(a.outdir, exist_ok=True)
+    samples.save_jpeg(samples.make("real"), os.path.join(a.outdir, "camera-like.jpg"), 88)
+    samples.save_jpeg(samples.make("ai"), os.path.join(a.outdir, "ai-like.jpg"), 95)
+    samples.make_video(os.path.join(a.outdir, "demo.mp4"))
+    print("wrote camera-like.jpg, ai-like.jpg, demo.mp4 to", a.outdir)
+
+
+def main():
+    p = argparse.ArgumentParser(prog="plab")
+    p.add_argument("--power", action="store_true", help="push the limits: more frames, bigger crops, bigger uploads (your own machine)")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    s = sub.add_parser("analyze"); s.add_argument("file"); s.add_argument("-v", "--verbose", action="store_true"); s.add_argument("--json", action="store_true"); s.set_defaults(fn=cmd_analyze)
+    s = sub.add_parser("serve"); s.add_argument("--host", default="127.0.0.1"); s.add_argument("--port", type=int, default=8000); s.set_defaults(fn=cmd_serve)
+    s = sub.add_parser("batch"); s.add_argument("folder"); s.add_argument("--out", default="plab-results.csv"); s.set_defaults(fn=cmd_batch)
+    s = sub.add_parser("demo"); s.add_argument("outdir"); s.set_defaults(fn=cmd_demo)
+    a = p.parse_args()
+    if a.power:
+        os.environ["PLAB_POWER"] = "1"
+    sys.exit(a.fn(a) or 0)
+
+
+if __name__ == "__main__":
+    main()

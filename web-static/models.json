@@ -1,0 +1,8 @@
+{
+  "_readme": "Nothing is enabled by default. To use a model: confirm it exists and read its license (many research models are non-commercial), put what you verified in 'license', then set enabled to true. Visitors' browsers download the model once (tens to hundreds of MB) and cache it. 'hf' needs a model published in a browser-ready (ONNX) format for Transformers.js; not every model is. The two examples below were written from memory and NOT verified.",
+  "library": "https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.8.1",
+  "detectors": [
+    { "id": "example-1", "name": "Example detector 1 (set me up)", "kind": "hf", "model": "Xenova/REPLACE-WITH-AN-ONNX-DETECTOR", "license": "UNVERIFIED", "weight": 1, "enabled": false, "note": "Replace with a browser-ready AI-image classifier." },
+    { "id": "demo-stub", "name": "Demo stand-in (fixed answer)", "kind": "stub", "value": 0.5, "license": "n/a", "weight": 1, "enabled": false, "note": "For testing the page only." }
+  ]
+}

@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Provenance Lab</title>
+<noscript><style>.drop{display:none}</style></noscript>
+<style>
+:root{--bg:#F6F5F1;--card:#fff;--ink:#16161d;--mut:#4a4a55;--line:#d6d4cb;--soft:#EDECE6;--ai:#B3261E;--aibg:#FBEAE8;--real:#0B6E4F;--realbg:#E4F3EC;--warn:#FFF4D6;--warnink:#5c4300;--brand:#3b3bd6}
+@media (prefers-color-scheme:dark){:root{--bg:#121218;--card:#1b1b24;--ink:#f2f1ee;--mut:#b4b3c0;--line:#33333f;--soft:#26262f;--ai:#ff8a80;--aibg:#3a1f1d;--real:#5fd3a4;--realbg:#17332a;--warn:#3a3118;--warnink:#f2d98a;--brand:#9d9dff}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.wrap{max-width:1200px;margin:0 auto;padding:28px 16px 64px;display:flex;flex-direction:column;gap:22px}
+h1{margin:0;font-size:clamp(28px,5vw,38px);letter-spacing:-.02em;line-height:1.1}
+h2{margin:0;font-size:21px;letter-spacing:-.01em}
+.eyebrow{font:500 12px/1 ui-monospace,Menlo,monospace;letter-spacing:.08em;text-transform:uppercase;color:var(--mut);margin-bottom:8px}
+.mut{color:var(--mut)} .small{font-size:13px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:24px}
+.drop{border:2px dashed var(--line);background:var(--card);border-radius:22px;padding:56px 20px;text-align:center;cursor:pointer;outline:none;transition:.15s}
+.drop:hover,.drop:focus-visible,.drop.over{border-color:var(--brand);transform:translateY(-1px)}
+.drop b{font-size:20px}
+.btn{border:0;border-radius:10px;padding:10px 16px;font:inherit;font-weight:600;font-size:14px;cursor:pointer;background:var(--ink);color:var(--bg)}
+.filebar{display:flex;flex-wrap:wrap;align-items:center;gap:14px}
+.ext{width:40px;height:40px;border-radius:10px;background:var(--soft);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:12px}
+.hero{display:flex;flex-wrap:wrap;gap:20px;align-items:stretch}
+.preview{flex:1 1 320px;max-width:440px;min-height:300px;border-radius:20px;background:var(--soft);display:flex;align-items:center;justify-content:center;overflow:hidden}
+.preview img,.preview video{width:100%;max-height:520px;object-fit:contain;display:block}
+.verdictcard{flex:1 1 420px;min-width:0;display:flex;flex-direction:column;gap:14px}
+.vlabel{font-size:clamp(32px,6vw,44px);font-weight:800;letter-spacing:-.03em;line-height:1.05}
+.vlabel.ai{color:var(--ai)} .vlabel.real{color:var(--real)}
+.meter{height:14px;border-radius:99px;background:linear-gradient(90deg,#0B6E4F,#d9d7ee 50%,#B3261E);position:relative}
+.meter i{position:absolute;top:-5px;width:6px;height:24px;border-radius:4px;background:var(--ink);transform:translateX(-50%);box-shadow:0 0 0 3px var(--card);transition:left .6s}
+.meterlab{display:flex;justify-content:space-between;font-size:13px;color:var(--mut);margin-top:6px}
+.chips{display:flex;flex-wrap:wrap;gap:10px}
+.chip{flex:1 1 110px;border-radius:12px;padding:10px 14px;background:var(--soft)}
+.chip b{display:block;font-size:26px;font-weight:800}
+.chip.ai{background:var(--aibg);color:var(--ai)} .chip.real{background:var(--realbg);color:var(--real)}
+.notice{padding:12px 14px;border-radius:12px;background:var(--warn);color:var(--warnink);font-size:14px;line-height:1.5}
+.stage{display:flex;flex-wrap:wrap;gap:14px;align-items:center;padding:14px 0;border-top:1px solid var(--line)}
+.num{width:34px;height:34px;border-radius:50%;background:var(--soft);color:var(--mut);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:14px;flex:none}
+.stage.run .num{background:var(--brand);color:#fff;animation:pulse 1s infinite}
+.stage.done .num{background:var(--ink);color:var(--bg)}
+.stage .name{flex:1 1 240px;min-width:0}.stage .name b{display:block}
+.stage .res{flex:2 1 300px;min-width:0;font-size:15px}
+.pill{padding:5px 12px;border-radius:99px;background:var(--soft);font-size:13px;font-weight:700;white-space:nowrap}
+.pill.ai{background:var(--aibg);color:var(--ai)} .pill.real{background:var(--realbg);color:var(--real)}
+@keyframes pulse{50%{opacity:.55}}
+@media (prefers-reduced-motion:reduce){.stage.run .num{animation:none}.meter i{transition:none}}
+.ev{border:1px solid var(--line);border-left-width:5px;border-radius:12px;padding:10px 14px;margin:10px 0;background:var(--card)}
+.ev.ai{border-left-color:var(--ai)}.ev.real{border-left-color:var(--real)}.ev.info{border-left-color:var(--mut)}
+.ev p{margin:4px 0 0;color:var(--mut);font-size:14px}
+.tag{display:inline-block;font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.04em;border-radius:99px;padding:2px 8px;margin-right:8px;color:#fff;background:var(--mut)}
+.ev.ai .tag{background:var(--ai)}.ev.real .tag{background:var(--real)}
+.vote{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:12px 0;border-top:1px solid var(--line)}
+.vote .vn{flex:1 1 220px;min-width:0}.vote .bar{flex:2 1 240px;height:10px;border-radius:99px;background:var(--soft)}
+.vote .bar div{height:100%;border-radius:99px}.vote .sc{flex:0 0 150px;text-align:right;font-weight:700}
+.panels{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:14px}
+.panels figure{margin:0;cursor:zoom-in}
+.panels img{width:100%;height:auto;display:block;border-radius:12px;background:#0b0b10}
+.panels figcaption{font-size:13px;color:var(--mut);margin-top:6px}.panels figcaption b{display:block;color:var(--ink);font-size:14px}
+#lb{position:fixed;inset:0;background:rgba(8,8,16,.9);display:none;align-items:center;justify-content:center;padding:16px;z-index:9;cursor:zoom-out}
+#lb.on{display:flex}#lb img{max-width:96vw;max-height:90vh;border-radius:10px}
+[hidden]{display:none!important}
+details summary{cursor:pointer;font-weight:700}
+</style>
+</head>
+<body>
+<main class="wrap">
+  <header>
+    <div class="eyebrow">Open source · runs entirely in your browser</div>
+    <h1>Provenance Lab</h1>
+    <p class="mut" style="margin:.5em 0 0;max-width:760px">Drop a photo or video. The Lab checks what the file says about itself, measures the pixels, and shows every piece of evidence instead of one confident number.</p>
+  </header>
+
+  <section id="dropSec">
+    <div class="drop" id="drop" role="button" tabindex="0" aria-label="Choose or drop a photo or video">
+      <p style="margin:0"><b>Drop a photo or video here</b><br><span class="mut">or click to choose · JPG, PNG, WebP, MP4, MOV, WebM · you can also paste an image</span></p>
+      <input id="file" type="file" accept="image/*,video/*" hidden>
+    </div>
+    <label id="deepRow" class="small mut" style="display:none;margin-top:12px;align-items:center;gap:8px"><input type="checkbox" id="deep"> <span><b>Deeper check:</b> also run AI-detector models. The first time, your browser downloads them (this can take a while, then it's cached).</span></label>
+  </section>
+
+  <section id="work" hidden class="wrap" style="padding:0">
+    <div class="card filebar">
+      <div class="ext" id="ext">FILE</div>
+      <div style="flex:1 1 240px;min-width:0"><b id="fname" style="overflow-wrap:anywhere"></b><div class="small mut" id="fmeta"></div></div>
+      <div class="small" id="fstat" style="font-weight:600"></div>
+      <button class="btn" id="again">Check another file</button>
+    </div>
+
+    <div class="hero" id="hero" hidden>
+      <div class="preview" id="preview"></div>
+      <div class="card verdictcard" id="vcard"></div>
+    </div>
+
+    <div class="card">
+      <h2>The pipeline</h2>
+      <p class="mut small" style="margin:4px 0 8px">Each stage runs in order and reports on its own. Big files can take a minute: the page stays responsive.</p>
+      <div id="stages"></div>
+    </div>
+
+    <div class="card" id="votesCard" hidden><h2>Detector votes</h2><p class="mut small" style="margin:4px 0 8px">Each model scores the file on its own. Bars show how strongly it leans AI.</p><div id="votes"></div></div>
+    <div class="card" id="evCard" hidden><h2>Everything it found</h2><div id="evs"></div></div>
+    <div class="card" id="panelCard" hidden><h2>Forensic panels</h2><p class="mut small" style="margin:4px 0 14px">Click one to enlarge. These help you look. They don't decide anything alone.</p><div class="panels" id="panels"></div></div>
+  </section>
+
+  <footer class="small mut">
+    <details><summary>How far can you trust this?</summary>
+      <p><b>Strong evidence</b> only comes from the file itself saying an AI tool made it. Social apps strip that data.
+      <b>Pixel measurements are weak hints</b>; modern AI images often pass them. <b>Trained detectors</b> help but age fast and disagree; every vote is shown.
+      "Can't tell" is a normal, honest answer. The Lab can't read invisible watermarks (like SynthID) and can't prove a file is real.</p></details>
+    <p>Your file never leaves your device: everything is measured inside this page. For learning and for a second opinion, not for proof.</p>
+  </footer>
+</main>
+<div id="lb" role="dialog" aria-label="Enlarged panel"><img alt=""></div>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>

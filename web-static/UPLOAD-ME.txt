@@ -1,0 +1,3 @@
+Upload everything in this folder to a folder on your website (for example /check/), then open that folder's address.
+Do NOT upload: parity.test.mjs and package.json are developer files (harmless if uploaded).
+Full notes: docs/DEPLOY.md in the repository.

@@ -1,0 +1,106 @@
+# Provenance Lab
+
+Drop in a photo or video. Provenance Lab checks what the file says about itself, measures the pixels, optionally asks trained AI-detector models, and shows **every piece of evidence** instead of one confident number.
+
+People get fooled by AI images every day. This project exists to give anyone a second opinion and, just as important, to teach what each forensic view actually shows.
+
+![Image analysis](docs/screenshot-image.png)
+*Screenshot taken with three stand-in demo detectors enabled so the votes section is visible. No real models ship enabled.*
+
+## Two editions
+
+| | Browser edition (`web-static/`) | Python edition (`plab/`) |
+|---|---|---|
+| Needs a server | **No.** Upload the folder to any website | Yes (Python, ffmpeg) |
+| Where files go | Nowhere. Measured inside the visitor's browser | To your server, deleted after analysis |
+| Best for | Sharing with friends, public pages | Your own machine: **power mode**, batch sweeps, optical-flow video checks, GPU models |
+
+Upload steps and power-mode settings: [docs/DEPLOY.md](docs/DEPLOY.md). Both editions use the same verdict rules, and a test checks that the browser measurements match the Python ones.
+
+## What it does
+
+| Stage | What it checks | Can it prove AI? |
+|---|---|---|
+| 1. Provenance | AI labels and generator names in the file, PNG generator settings, Content Credentials (C2PA) markers, camera EXIF / container tags | **Yes**, when the file says so |
+| 2. Classic forensics | Edge map, noise residual, FFT, re-save error (ELA), color-mapped gradient, grain grid, 25-tile grids | No. Weak hints and visual aids |
+| 3. Trained detectors | Plugin system for Hugging Face image classifiers (see [DETECTORS.md](DETECTORS.md)) | Adds evidence; models disagree and age fast |
+| 4. Edit localization | Reserved plugin slot | Not implemented yet |
+| Video | ffprobe facts, 24 evenly sampled frames, per-frame grain/sharpness over time, then stages 2 and 3 on the frames | Same limits, plus extra doubt (see below) |
+
+The verdict rules are short on purpose (`plab/verdict.py`):
+
+1. Only provenance data inside the file can be called **confirmed AI**.
+2. Pixel heuristics are capped. On their own they can never reach "Leans AI".
+3. Several detectors that agree count for more than one. Disagreement is flagged, not hidden.
+4. "Can't tell" is a normal, honest answer.
+
+## Quick start
+
+Requires Python 3.10+ and [ffmpeg](https://ffmpeg.org) (for video).
+
+```bash
+git clone https://github.com/oo0speed0oo/provenance-lab
+cd provenance-lab
+python -m venv .venv && source .venv/bin/activate     # Windows: .venv\Scripts\activate
+pip install -e .
+plab serve            # open http://127.0.0.1:8000
+```
+
+Command line:
+
+```bash
+plab analyze photo.jpg -v        # stages, evidence and verdict in the terminal
+plab demo ./samples              # writes a camera-like image, an AI-like image and a short clip
+```
+
+Power mode and batch (your own machine): `plab --power serve`, `plab --power batch ~/Pictures --out results.csv`
+
+Docker: `docker build -t provenance-lab . && docker run -p 8000:8000 provenance-lab`
+
+## Video
+
+![Video analysis](docs/screenshot-video.png)
+
+Video works, with honest limits:
+
+- H.264/H.265 compression erases most grain, so pixel measurements are weaker than for photos.
+- Most open-source detectors were trained on still images. The Lab averages them over sampled frames and says so.
+- Today there is no lip-sync, face-landmark or optical-flow analysis. See the roadmap.
+
+## Detector models
+
+Nothing is enabled by default. Models are large downloads with their own licenses. Read [DETECTORS.md](DETECTORS.md), verify the license for your use, fill it into `detectors.yaml`, then `pip install -e ".[models]"` and set `enabled: true`.
+
+## Hosting it publicly
+
+The server writes each upload to a temp file, analyses it and deletes it. Nothing is stored. Before you put it on the internet:
+
+- Put it behind a reverse proxy (Caddy, nginx) with HTTPS and **rate limiting**. Analysis is CPU-heavy.
+- Tune limits: `PLAB_MAX_IMAGE_MB` (default 50) and `PLAB_MAX_VIDEO_MB` (default 200).
+- Check each enabled model's license allows public or commercial use.
+- Say clearly on your page that results are evidence, not proof.
+
+## Honest limits
+
+- It cannot read invisible watermarks such as SynthID.
+- It cannot prove a file is real, only that it found no evidence of AI.
+- Screenshots and social-media re-uploads strip metadata and add compression, which weakens every check.
+- New generators beat old detectors. Keep your models updated and keep the "disagreement" flag visible.
+
+## Roadmap
+
+- [ ] Verified, license-checked detector presets
+- [ ] Edit localization plugin (TruFor-style)
+- [ ] Video: face-region consistency, optical-flow checks, audio/lip-sync
+- [ ] C2PA signature validation bundled (today: markers + optional `c2patool`)
+- [ ] Learn mode: the same filters on a camera-like vs AI-like sample, side by side
+- [ ] Browser edition: optical-flow video check and in-browser C2PA signature validation
+- [ ] Shareable report (PDF/JSON export)
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Adding a detector or a stage is meant to be a small pull request.
+
+## License
+
+MIT for this project's code (see [LICENSE](LICENSE)). Models, datasets and tools you plug in keep their own licenses.
